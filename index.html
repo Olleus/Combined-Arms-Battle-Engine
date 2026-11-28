@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle Simulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; color: #222; background: #fff; }
+  main { max-width: 1330px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 12px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 5px 10px; text-align: right; }
+  th { background: #f2f2f2; }
+  th { text-align: center; }
+  th.era { background: #e2e2e2; }
+  td:first-child { text-align: left; }
+  input { width: 5.5em; padding: 4px; font: inherit; text-align: right; }
+  button { font: inherit; padding: 7px 18px; margin: 10px 8px 0 0; cursor: pointer; }
+  button:disabled { cursor: default; }
+  #tabList { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #777; margin-bottom: 8px; }
+  #tabList button { margin: 0; padding: 7px 16px; background: #eee; border: 1px solid #aaa; border-bottom: none;
+                    border-radius: 6px 6px 0 0; color: #222; }
+  #tabList button[aria-selected="true"] { background: #777; border-color: #777; color: #fff; font-weight: 700; }
+  .blue { color: #1d4fb8; }
+  .red { color: #b3261e; }
+  #warning { margin-top: 10px; padding: 8px 12px; background: #fff4d6; border: 1px solid #d9a300; }
+  #hints { display: flex; align-items: center; gap: 12px; max-width: 900px; margin-top: 20px;
+           padding: 8px 10px 8px 14px; border: 1px solid #ccc; border-radius: 4px; }
+  #hintText { flex: 1; margin: 0; line-height: 1.5; }
+  #hintArrows { display: flex; flex-direction: column; gap: 2px; }
+  #hintArrows button { width: 28px; height: 20px; margin: 0; padding: 0; font-size: 10px; line-height: 1; }
+  #fieldWrap { margin-top: 20px; }
+  #field { display: block; }
+  #tooltip { position: fixed; z-index: 10; pointer-events: none; white-space: pre; padding: 6px 9px;
+             background: #222; color: #fff; border-radius: 4px; font-size: 13px; line-height: 1.4; }
+  #spoiler { max-width: 900px; margin-top: 20px; padding: 8px 14px; border: 1px solid #ccc; border-radius: 4px; }
+  #spoiler summary { cursor: pointer; font-weight: 700; }
+  #spoiler p { margin: 8px 0 0; line-height: 1.5; font-family: monospace;}
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Battle Simulator</h1>
+
+  <p>A prototype for an auto-battler system fit for a Grand Strategy Game.<br>Pick an era, assemble two armies, and let them fight it out. There is no single strongest unit; victory goes to the general who knows how to combine them best.</p>
+
+  <form id="form" novalidate>
+    <!-- The tabs and their tables are built by army.js from the unit data below -->
+    <div id="tabList" role="tablist" aria-label="Unit eras"></div>
+    <div id="tabPanels"></div>
+    <button type="submit" id="start">Start battle</button>
+    <div id="warning" role="alert" hidden></div>
+  </form>
+
+  <section id="hints" aria-label="Hints">
+    <p id="hintText"></p>
+    <div id="hintArrows">
+      <button type="button" id="hintPrevious" aria-label="Previous hint" title="Previous hint">&#9650;</button>
+      <button type="button" id="hintNext" aria-label="Next hint" title="Next hint">&#9660;</button>
+    </div>
+  </section>
+
+  <div class="scroll" id="fieldWrap">
+    <canvas id="field" role="img" aria-label="Battlefield"></canvas>
+  </div>
+  <div id="playbackControls">
+    <button type="button" id="pause" disabled>Pause</button>
+    <button type="button" id="reset">Reset</button>
+    <button type="button" id="export" disabled>Export GIF</button>
+  </div>
+  <p id="exportStatus" role="status"></p>
+
+  <details id="spoiler">
+    <summary>Simulation Pseudo Code</summary>
+    <p>
+      For each army, order units by potency (break ties with offence_at_phase[phase] and morale)<br>
+      &emsp;&emsp;where potency[phase] = offence_at_phase[phase] / max(offence_at_phase)<br>
+      Going down this list, set units as engaged, until the potency sum of engaged units hits 15<br><br>
+
+      army_offence_power = sum((1 + 0.5*momentum) * 0.5*(1+unit.morale) * unit.offence_at_phase[phase] over engaged_units)<br>
+      army_defense_power = average(unit.defense) * 15 if len(all_units) > 15 else sum(unit.defense over all_units)<br><br>
+
+      our_attack_ratio = log(1 + our_army_attack / their_army_defence)  # Slightly sub linear<br><br>
+
+      morale_damage_inflicted = 0.5 * our_attack_ratio<br>
+      HP_damage_inflicted = lethality[phase] * morale_damage_inflicted^2<br>
+      &emsp;&emsp;where lethality = [0.1, 0.2, 0.5, 1.0, 2.0]<br><br>
+
+      Both types of damage is distributed between all non-routed units according to their weight<br>
+      &emsp;&emsp;where unit_weight = 0.1 + potency (if unit is engaged)<br><br>
+
+      momentum = sigmoid(our_attack_ratio - their_attack_ratio)<br>
+      &emsp;&emsp;where sigmoid(x) = (2 / (1 + exp(-4 * x))) - 1  # Smoothly maps [-inft, 0, infty] to [-1, 0, 1]<br><br>
+
+      Repeat for every round in a phase<br>
+      Repeat for every phase in battle<br>
+
+      Skip rounds where neither army can attack<br>
+      if one army is routed, jump to pursuit<br>
+
+      &emsp;&emsp;Pursuit works slightly differently by using all units, rather than just non-routed units
+    </p>
+  </details>
+  <br>
+  <br>
+  <br>
+  <div id="tooltip" role="tooltip" hidden></div>
+</main>
+
+<!-- 1. Battle rules -->
+<script src="battle.js"></script>
+
+<!-- 2. Unit data (from unit_data.py) and hints. Edit them here.
+     era: table group. label: two letters shown in each unit box. Unit names must be unique.
+     Attack values are in phase order: Bombardment, Skirmish, Contact, Press, Pursuit. -->
+<script>
+"use strict";
+
+// Design note from unit_data.py: each tech jump leads to an army that can beat one
+// from the previous era with roughly twice as many units.
+const UNIT_TYPES = [
+  // Medieval
+  { era: "Medieval", label: "XB", factory: new UnitFactory("Crossbowman",     80, new PhaseArray(  0,  70,  10,  10,  40)) },
+  { era: "Medieval", label: "MA", factory: new UnitFactory("Mounted Archer",  90, new PhaseArray(  0,  60,  40,   5,  50)) },
+  { era: "Medieval", label: "KN", factory: new UnitFactory("Knight",         100, new PhaseArray(  0,  20,  90,  30,  80)) },
+  { era: "Medieval", label: "PK", factory: new UnitFactory("Pikeman",        125, new PhaseArray(  0,   0,  80,  50,  30)) },
+  { era: "Medieval", label: "HB", factory: new UnitFactory("Halberdier",     120, new PhaseArray(  0,   0,  65,  80,  40)) },
+
+  // Pike & Shot
+  { era: "Pike & Shot", label: "CV", factory: new UnitFactory("Culverin",     85, new PhaseArray( 50,  40,   0,   0,   0)) },
+  { era: "Pike & Shot", label: "MK", factory: new UnitFactory("Musketman",   100, new PhaseArray(  0, 100,  30,  20,  60)) },
+  { era: "Pike & Shot", label: "PI", factory: new UnitFactory("Pistoleer",   105, new PhaseArray(  0,  80,  70,  40,  80)) },
+  { era: "Pike & Shot", label: "HU", factory: new UnitFactory("Hussar",      130, new PhaseArray(  0,  40, 110,  60, 100)) },
+  { era: "Pike & Shot", label: "PS", factory: new UnitFactory("Pike Square", 160, new PhaseArray(  0,   0,  90, 110,  50)) },
+
+  // Napoleonic
+  // Here "Contact" is short musket range (~50m) and all melee combat is "Press"
+  { era: "Napoleonic", label: "BT", factory: new UnitFactory("Battery",      100, new PhaseArray( 65,  50,  30,   0,   0)) },
+  { era: "Napoleonic", label: "RF", factory: new UnitFactory("Rifleman",     130, new PhaseArray(  0, 130,  70,  30,  80)) },
+  { era: "Napoleonic", label: "FU", factory: new UnitFactory("Fusilier",     180, new PhaseArray(  0,  80, 130,  80,  70)) },
+  { era: "Napoleonic", label: "GR", factory: new UnitFactory("Grenadier",    190, new PhaseArray(  0,  60, 130, 120,  90)) },
+  { era: "Napoleonic", label: "SP", factory: new UnitFactory("Spahi",        150, new PhaseArray(  0, 120,  70,  70, 125)) },
+  { era: "Napoleonic", label: "CU", factory: new UnitFactory("Cuirassier",   170, new PhaseArray(  0,  70,  90, 140, 110)) },
+];
+
+// Hints
+const HINTS =
+["Armies function best with a mix of units that cover all phases.",
+ "Small armies do well with mix-use units, to fill every role efficiently.",
+ "Large armies do well with many different types of units, each specialised to one phase.",
+ "Very large armies lead to slower battles with more rounds of the Press phase.",
+ "There are up to 2 rounds of bombardment, 3 of skirmishing, 2 of contact, and 5 of press.",
+ "Pursuit doesn’t determine the winner of a battle, but causes significant extra losses to the loser.",
+ "Units move forward to engage in the phase they are strongest in, and move back in other phases.", 
+ "Frontage limits 15 units to be fully engaged at the same time; partially engaged units take up less space.",
+ "All non-routed units contribute to defense, even if not engaged.",
+ "Units' attack power drops with their morale, down to half when on the verge of routing.",
+ "The more engaged a unit is the bigger share of damage it takes.",
+ "Melee-heavy armies tend to lead to more casualties on both sides than range-heavy ones.",
+ "Later phases of a battle are more lethal and lead to higher HP loss.",
+ "Doing well in one round leads to momentum gain, providing significant bonuses for the next round.",
+ "At full momentum, an army does +50% damage while its enemy does -50%.",
+ "An early gain in momentum can snowball, and even overcome a disadvantage in later phases.",
+ "A momentum of over 20% allows an army to safely withdraw from a battle [not implemented].",
+ "Each jump in era corresponds roughly to a doubling of combat effectiveness."
+];
+</script>
+
+<!-- 3. Army tables, battlefield drawing, GIF export, then page behaviour. Keep this order. -->
+<script src="army.js"></script>
+<script src="battlefield.js"></script>
+<script src="gif.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
