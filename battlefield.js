@@ -12,8 +12,8 @@ const LABELS = new Map(UNIT_TYPES.map((t) => [t.factory.name, t.label]));
 
 const ARMY_COLORS = ["#1d4fb8", "#b3261e"];  // canvas text and arrows
 const BOX_COLORS = ["#74aaf7", "#f58b82"];   // unit box interiors
-const ROUND_MS = 5000;
-const DEPLOYMENT_MS = ROUND_MS / 2;   // deployment plays twice as fast as a round
+const ROUND_MS = 3000;       // includes the slide
+const DEPLOYMENT_MS = 1000;
 const SLIDE_MS = 1000;
 
 
@@ -39,6 +39,7 @@ const SLOT_MIN = 32;                // boxes are at least 30 x 20, leaving fill 
 const BACK_EDGE = 40;               // distance of a fully-back box from the top or bottom
 const BACK_EDGE_STACKED = 54;       // leaves room for a second summary line
 const FRONT_EDGE = 226;             // distance of a fully-forward box edge; leaves an empty middle band
+const INACTIVE_POSITION = -0.2;     // routed or destroyed units; 0 is no engagement, 1 is full
 let width = 320;
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -130,7 +131,8 @@ function drawCross(x, y, boxWidth, boxHeight) {
 }
 
 const SUMMARY_SIZE = 18;
-const WITHDRAW_LABEL = "  |  Can Freely Withdraw";
+const WITHDRAW_LABEL = "Can Freely Withdraw";
+const SEPARATOR = "  |  ";   // between the summary and a label on the same line
 
 const summaryText = (morale, hp) => `Average Morale ${Math.round(morale * 100)}%  |  HP ${Math.round(hp * 100)}%`;
 
@@ -144,7 +146,7 @@ function textWidth(value, size) {
  * Based on the widest possible summary, so the layout never changes during a battle.
  */
 function isStacked() {
-  const needed = textWidth(summaryText(1, 1), SUMMARY_SIZE) + 2 * textWidth(WITHDRAW_LABEL, SUMMARY_SIZE);
+  const needed = textWidth(summaryText(1, 1), SUMMARY_SIZE) + 2 * textWidth(SEPARATOR + WITHDRAW_LABEL, SUMMARY_SIZE);
   return needed + 8 > view.visibleWidth;
 }
 
@@ -161,11 +163,21 @@ function drawSummary(armyIndex, { morale, hp, canRetreat }) {
   text(summary, view.centre, y, SUMMARY_SIZE, color, "center", view.visibleWidth - 8);
   if (!canRetreat) return;
   if (stacked) {
-    text(WITHDRAW_LABEL.replace("  |  ", ""), view.centre, y + 21, SUMMARY_SIZE, color);
+    text(WITHDRAW_LABEL, view.centre, y + 21, SUMMARY_SIZE, color);
   } else {
     const rightEdge = view.centre + textWidth(summary, SUMMARY_SIZE) / 2;
-    text(WITHDRAW_LABEL, rightEdge, y, SUMMARY_SIZE, color, "left");
+    text(SEPARATOR + WITHDRAW_LABEL, rightEdge, y, SUMMARY_SIZE, color, "left");
   }
+}
+
+/**
+ * How far forward a unit stands in a frame. Units with 0 morale or HP when the round began
+ * are placed furthest back. Others follow their engagement in the round's phase.
+ * Deployment has no phase, so every unit is at 0.
+ */
+function unitPosition(unit, phase) {
+  if (unit.inactiveAtStart) return INACTIVE_POSITION;
+  return phase ? unit.engagement.get(phase) : 0;
 }
 
 function drawUnits(armyIndex) {
@@ -178,6 +190,8 @@ function drawUnits(armyIndex) {
   const backEdge = isStacked() ? BACK_EDGE_STACKED : BACK_EDGE;
   const backY = armyIndex === 0 ? backEdge : HEIGHT - backEdge - boxHeight;
   const frontY = armyIndex === 0 ? FRONT_EDGE - boxHeight : HEIGHT - FRONT_EDGE;
+  // Maps positions from INACTIVE_POSITION (back edge) to 1 (front edge)
+  const positionY = (position) => lerp(backY, frontY, (position - INACTIVE_POSITION) / (1 - INACTIVE_POSITION));
   const left = (width - slot * units.length) / 2;
   // Boxes (position and HP shading) move during the slide
   const slide = Math.min(1, elapsed / SLIDE_MS);
@@ -185,13 +199,16 @@ function drawUnits(armyIndex) {
   // Morale borders wait for the slide to end, then change steadily until the round ends
   const drain = Math.max(0, (elapsed - SLIDE_MS) / (ROUND_MS - SLIDE_MS));
 
+  // With no previous frame (deployment), there is nothing to move from
+  const before = previous ?? frame;
+
   units.forEach((unit, i) => {
-    const from = previous ? previous.armies[armyIndex][i] : unit;
-    const position = lerp(from.position, unit.position, ease);
+    const from = before.armies[armyIndex][i];
+    const position = lerp(unitPosition(from, before.phase), unitPosition(unit, frame.phase), ease);
     const morale = lerp(from.morale, unit.morale, drain);
     const hp = lerp(from.hp, unit.hp, ease);
     const x = left + i * slot + 1;
-    const y = lerp(backY, frontY, position);
+    const y = positionY(position);
 
     // Background fades with HP
     ctx.globalAlpha = opacity(hp);
@@ -209,20 +226,58 @@ function drawUnits(armyIndex) {
   });
 }
 
-function drawArrow(cx) {
-  const { ctx, frame } = view;
-  const [a, b] = frame.momentum; // each from -1 to 1, and they sum to 0
-  if (a === b) return; // equal momentum: no arrow and no text
+const TITLE_SIZE = 20;
+const ARROW_HALF_WIDTH = 16;  // half the arrow head at full momentum
+const ARROW_LABEL_GAP = 22;   // from the middle of the arrow to its label
+const TEXT_ARROW_GAP = 12;    // smallest space between the result and the widest arrow
 
-  const winner = a > b ? 0 : 1;
-  const momentum = frame.momentum[winner];
-  const strength = Math.min(1, Math.max(0, momentum));
-  const length = 24 + 56 * strength;
-  const shaft = 4 + 10 * strength;
+/**
+ * Where the middle text and arrow go, and the result's text size. They move apart only if the
+ * result needs the room. The result shrinks only if the screen is still too narrow for one line.
+ */
+function middleLayout() {
+  const { frame, finalText, centre: cx, visibleWidth } = view;
+  const narrow = isNarrow();
+  const resultWidth = finalText ? textWidth(finalText, TITLE_SIZE) : 0;
+  const leftEdge = cx - visibleWidth / 2 + 4;
+  const rightEdge = cx + visibleWidth / 2 - 4;
+
+  if (frame.momentum === 0) { // no arrow, so the text is centred
+    const scale = Math.min(1, (rightEdge - leftEdge) / resultWidth);
+    return { titleX: cx, arrowX: cx, resultSize: TITLE_SIZE * scale };
+  }
+
+  const arrowX = cx + (narrow ? 14 : 28);
+  const titleX = cx - (narrow ? 72 : 122);
+  if (!finalText) return { titleX, arrowX, resultSize: TITLE_SIZE };
+
+  const clearance = ARROW_HALF_WIDTH + TEXT_ARROW_GAP;
+  const labelWidth = textWidth(narrow ? "Momentum" : "Momentum 100%", 18);
+  // Move the arrow right if needed, but keep its label on screen
+  const furthestArrowX = rightEdge - ARROW_LABEL_GAP - labelWidth;
+  const movedArrowX = Math.max(arrowX, Math.min(furthestArrowX, leftEdge + resultWidth + clearance));
+  const textRight = movedArrowX - clearance;
+  const scale = Math.min(1, (textRight - leftEdge) / resultWidth);
+  const halfWidth = (resultWidth * scale) / 2;
+  return {
+    titleX: Math.max(leftEdge + halfWidth, Math.min(titleX, textRight - halfWidth)),
+    arrowX: movedArrowX,
+    resultSize: TITLE_SIZE * scale,
+  };
+}
+
+function drawArrow(x) {
+  const { ctx, frame } = view;
+  if (frame.momentum === 0) return; // no momentum: no arrow and no text
+
+  // From -1 to 1: positive runs from Blue (army A) to Red (army B), negative the other way
+  const winner = frame.momentum > 0 ? 0 : 1;
+  const momentum = Math.abs(frame.momentum);
+  const length = 24 + 56 * momentum;
+  const shaft = 4 + 10 * momentum;
   const head = shaft * 2 + 4;
-  const headLength = 10 + 12 * strength;
+  const headLength = 10 + 12 * momentum;
   const direction = winner === 0 ? 1 : -1; // Blue points down, Red points up
-  const x = cx + (isNarrow() ? 14 : 28);
   const middle = HEIGHT / 2;
   const tail = middle - (direction * length) / 2;
   const tip = middle + (direction * length) / 2;
@@ -241,7 +296,7 @@ function drawArrow(cx) {
   ctx.fill();
   const value = `${Math.round(momentum * 100)}%`;
   const label = isNarrow() ? ["Momentum", value] : [`Momentum ${value}`];
-  textBlock(label, x + 22, middle, 18, ARMY_COLORS[winner], "left");
+  textBlock(label, x + ARROW_LABEL_GAP, middle, 18, ARMY_COLORS[winner], "left");
 }
 
 /** Draws one moment of the battle onto the view's canvas */
@@ -257,16 +312,15 @@ function renderScene(nextView) {
     frame.summaries.forEach((summary, armyIndex) => drawSummary(armyIndex, summary));
     drawUnits(0);
     drawUnits(1);
-    // When there is an arrow, shift the round text left to make room for it and its label
-    const even = frame.momentum[0] === frame.momentum[1];
-    const titleX = even ? cx : cx - (narrow ? 72 : 122);
-    let lines = finalText ? [frame.title, finalText] : [frame.title];
-    if (narrow) {
-      // Break "Contact: Round 2" and "Blue Army Wins" into shorter lines
-      lines = lines.flatMap((line) => line.replace(": ", ":\n").replace(" Wins", "\nWins").split("\n"));
-    }
-    textBlock(lines, titleX, HEIGHT / 2, 20);
-    drawArrow(cx);
+    const { titleX, arrowX, resultSize } = middleLayout();
+    // On narrow screens, "Contact: Round 2" is split after the colon
+    const titleLines = narrow ? frame.title.split(/(?<=:) /) : [frame.title];
+    // The title and the one-line result, such as "Partial Victory for Blue Army!", are centred together
+    const lineHeight = TITLE_SIZE + 3;
+    const titleY = HEIGHT / 2 - (finalText ? lineHeight / 2 : 0);
+    textBlock(titleLines, titleX, titleY, TITLE_SIZE);
+    if (finalText) text(finalText, titleX, HEIGHT / 2 + (titleLines.length * lineHeight) / 2, resultSize);
+    drawArrow(arrowX);
   } else {
     const message = narrow ? ["Enter your armies,", "then start the battle"] : ["Enter your armies, then start the battle"];
     textBlock(message, cx, HEIGHT / 2, 18);

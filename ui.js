@@ -13,18 +13,19 @@ const HINT_MS = 15000;
 /* ---------- Battle recording ---------- */
 
 /** Copy of everything needed to draw one moment of the battle */
-function snapshot(armies, title, { deployment = false, inactiveAtStart = new Set() } = {}) {
+function snapshot(battle, title, { phase = null, inactiveAtStart = new Set() } = {}) {
+  const armies = [battle.armyA, battle.armyB];
   return {
     title,
-    momentum: armies.map((army) => army.momentum),
-    summaries: armies.map((army) => ({ morale: army.morale, hp: army.hp, canRetreat: army.canRetreat })),
+    phase, // null for deployment
+    momentum: battle.momentum,
+    summaries: armies.map((army) => ({ morale: army.morale, hp: army.hp, canRetreat: battle.canRetreat(army) })),
     armies: armies.map((army) => army.allUnits.map((unit) => ({
       name: unit.name,
       morale: unit.morale,
       hp: unit.hp,
-      // 0 is fully back, 1 fully forward. Units that began the round inactive are fully back.
-      // Otherwise proportional to the engagement value, whose maximum is 1 + MIN_ENGAGEMENT.
-      position: deployment || inactiveAtStart.has(unit) ? 0 : army.unitEngagedValue(unit) / (1 + MIN_ENGAGEMENT),
+      engagement: unit.engagement, // never changes during a battle, so it needs no copy
+      inactiveAtStart: inactiveAtStart.has(unit),
     }))),
   };
 }
@@ -33,17 +34,17 @@ function snapshot(armies, title, { deployment = false, inactiveAtStart = new Set
 class RecordedBattle extends Battle {
   constructor(armyA, armyB) {
     super(armyA, armyB);
-    // Nothing has happened yet, so every unit starts at the back
-    this.frames = [snapshot([armyA, armyB], "Deployment", { deployment: true })];
+    // Nothing has happened yet
+    this.frames = [snapshot(this, "Deployment")];
   }
 
   fightRound(phase, roundNum) {
-    const armies = [this.armyA, this.armyB];
-    // Noted before any damage, matching the moment engagement is calculated
-    const inactiveAtStart = new Set(armies.flatMap((army) => army.allUnits.filter((unit) => !unit.active)));
+    // Noted before any damage: these units take no part in the round
+    const units = [...this.armyA.allUnits, ...this.armyB.allUnits];
+    const inactiveAtStart = new Set(units.filter((unit) => !unit.active));
     super.fightRound(phase, roundNum);
     // Positions reflect the start of this round; momentum, morale and HP are its results
-    this.frames.push(snapshot(armies, `${phaseTitle(phase)}: Round ${roundNum + 1}`, { inactiveAtStart }));
+    this.frames.push(snapshot(this, `${phaseTitle(phase)}: Round ${roundNum + 1}`, { phase, inactiveAtStart }));
   }
 }
 
@@ -132,16 +133,8 @@ function togglePause() {
   }
 }
 
-function resultText(battle) {
-  const [a, b] = [battle.armyA.active, battle.armyB.active];
-  // An army wins if it still has an active unit and the other has none
-  if (a && !b) return `${ARMY_NAMES[0]} Wins`;
-  if (b && !a) return `${ARMY_NAMES[1]} Wins`;
-  return "Draw";
-}
-
 function showResult(battle) {
-  finalText = resultText(battle);
+  finalText = battle.winner();
 
   canvas.setAttribute("aria-label", `Battlefield. ${finalText}`);
   pauseButton.disabled = true;
@@ -200,7 +193,7 @@ let hintTimer = 0;
 /** Shows a hint (wrapping round at either end) and restarts the countdown to the next one */
 function showHint(index) {
   hintIndex = (index + HINTS.length) % HINTS.length;
-  byId("hintText").textContent = "Tip: " + HINTS[hintIndex];
+  byId("hintText").textContent = "Tip " + String(hintIndex+1) + ": " + HINTS[hintIndex];
   clearTimeout(hintTimer);
   hintTimer = setTimeout(() => showHint(hintIndex + 1), HINT_MS);
 }

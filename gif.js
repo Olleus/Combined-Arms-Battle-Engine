@@ -1,12 +1,12 @@
 "use strict";
 /*
  * GIF export: the encoder, the animation timeline and the download.
- * Needs army.js and battlefield.js to be loaded first. Uses the page state and resultText() from ui.js.
+ * Needs army.js and battlefield.js to be loaded first. Uses the page state from ui.js.
  */
 
 const GIF_SLIDE_STEP_MS = 100;    // 10 pictures a second while boxes slide
 const GIF_DRAIN_STEP_MS = 200;    // 5 pictures a second while morale borders shrink
-const GIF_END_HOLD_MS = 4000;     // pause on the result before the GIF loops
+const GIF_END_HOLD_MS = 6000;     // pause on the result before the GIF loops
 const GIF_MIN_WIDTH = 720;       // wide enough for the withdrawal label beside the summary
 
 /**
@@ -177,7 +177,7 @@ function gifTimeline(battle) {
         frame: frames[k],
         previous: frames[k - 1],
         elapsed: time,
-        finalText: time === ROUND_MS && k === frames.length - 1 ? resultText(battle) : "",
+        finalText: time === ROUND_MS && k === frames.length - 1 ? battle.winner() : "",
         delay: step,
       });
     }

@@ -8,7 +8,7 @@
 /* ---------- Settings ---------- */
 
 const ARMY_NAMES = ["Blue Army", "Red Army"];
-const MAX_UNITS = 40;
+const MAX_UNITS = 60;
 
 
 /* ---------- Page elements ---------- */
@@ -21,6 +21,7 @@ function addCell(row, content, tag = "td") {
   const cell = document.createElement(tag);
   cell.append(content);
   row.append(cell);
+  return cell;
 }
 
 const phaseTitle = (phase) => phase.name[0] + phase.name.slice(1).toLowerCase();
@@ -36,20 +37,11 @@ const HIDDEN_PHASES = { Medieval: [Phases.BOMBARDMENT] };
 let activeTab = 0;
 
 /** Each tab has its own unit counts */
-const countInput = (tab, army, type) => byId(`count-${tab}-${army}-${type}`);
-
-/** A heading row that starts each group of units */
-function addEraRow(tableBody, title, columns) {
-  const cell = document.createElement("th");
-  cell.colSpan = columns;
-  cell.className = "era";
-  cell.textContent = title;
-  tableBody.insertRow().append(cell);
-}
+const countId = (tab, army, type) => `count-${tab}-${army}-${type}`;
+const countInput = (tab, army, type) => byId(countId(tab, army, type));
 
 function headingCell(row, content, { rows = 1, columns = 1, className = "" } = {}) {
-  addCell(row, content, "th");
-  Object.assign(row.lastElementChild, { rowSpan: rows, colSpan: columns, className });
+  return Object.assign(addCell(row, content, "th"), { rowSpan: rows, colSpan: columns, className });
 }
 
 /** Columns: Unit, Label, Blue Army, Red Army, Defense, then attack in each phase shown */
@@ -62,7 +54,7 @@ function buildTable({ title, eras }, tabIndex) {
   ["Unit", "Label"].forEach((name) => headingCell(top, name, { rows: 2 }));
   ARMY_NAMES.forEach((name, i) => headingCell(top, name, { rows: 2, className: i ? "red" : "blue" }));
   headingCell(top, "Defense", { rows: 2 });
-  headingCell(top, "Attack per phase", { columns: phases.length });
+  headingCell(top, "Offense", { columns: phases.length });
   const second = head.insertRow();
   phases.forEach((phase) => headingCell(second, phaseTitle(phase)));
 
@@ -71,7 +63,9 @@ function buildTable({ title, eras }, tabIndex) {
   UNIT_TYPES.forEach(({ era, label, factory }, typeIndex) => {
     if (!eras.includes(era)) return;
     // Era rows are only needed where a table has more than one era
-    if (eras.length > 1 && era !== lastEra) addEraRow(body, era, 5 + phases.length);
+    if (eras.length > 1 && era !== lastEra) {
+      headingCell(body.insertRow(), era, { columns: 5 + phases.length, className: "era" });
+    }
     lastEra = era;
 
     const row = body.insertRow();
@@ -80,7 +74,7 @@ function buildTable({ title, eras }, tabIndex) {
     ARMY_NAMES.forEach((armyName, armyIndex) => {
       const input = document.createElement("input");
       Object.assign(input, { type: "number", min: "0", step: "1", inputMode: "numeric" });
-      input.id = `count-${tabIndex}-${armyIndex}-${typeIndex}`;
+      input.id = countId(tabIndex, armyIndex, typeIndex);
       input.setAttribute("aria-label", `${armyName}: number of ${factory.name} (${title} tab)`);
       addCell(row, input);
     });
@@ -91,10 +85,9 @@ function buildTable({ title, eras }, tabIndex) {
   const foot = table.createTFoot().insertRow();
   headingCell(foot, `Total (1 to ${MAX_UNITS})`, { columns: 2 });
   ARMY_NAMES.forEach((_, armyIndex) => {
-    headingCell(foot, "0");
-    foot.lastElementChild.id = `total-${tabIndex}-${armyIndex}`;
+    headingCell(foot, "0").id = `total-${tabIndex}-${armyIndex}`;
   });
-  headingCell(foot, "", { columns: 1 + phases.length });
+  headingCell(foot, "~30 Units per Army Recommended", { columns: 1 + phases.length });
   return table;
 }
 
