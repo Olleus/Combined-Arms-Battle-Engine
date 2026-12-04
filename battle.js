@@ -1,8 +1,8 @@
 "use strict";
 /* Battle rules: a JavaScript translation of battle.py. No page or drawing code belongs here. */
 
-const DEFENSE_ENGAGEMENT_SCALE = 18; // Num units that can defend before weight falls by more than 1/2
-const OFFENSE_ENGAGEMENT_SCALE = 12; // Num units that can attack before weight falls by more than 1/2
+const DEFENSE_FRONTAGE = 18; // Num units that can defend before weight falls by more than 1/2
+const OFFENSE_FRONTAGE = 12; // Num units that can attack before weight falls by more than 1/2
 const MIN_ENGAGEMENT = 0.1;
 const MIN_MOMENTUM_TO_WITHDRAW = 0.5; // Need to win a phase by at least this much to allow free retreat
 const DAMAGE_SCALE = 0.33; // Multiplier for how much damage is inflicted per round
@@ -12,7 +12,8 @@ const DAMAGE_SCALE = 0.33; // Multiplier for how much damage is inflicted per ro
 
 /** Smoothly maps [-inf, 0, inf] to [-1, 0, 1] */
 function momentumSigmoid(arg) {
-  return 2 / (1 + Math.exp(-4 * arg)) - 1;
+  // return 2 / (1 + Math.exp(-4 * arg)) - 1;
+  return arg / Math.sqrt(0.25 + arg ** 2)
 }
 
 /** Close to 1 for arg < scale/2, drops to 0.5 at arg = scale, and decays as 1/arg^2 after that */
@@ -42,11 +43,11 @@ class Phase {
 }
 
 const Phases = Object.freeze({
-  BOMBARDMENT: new Phase("BOMBARDMENT", 3, 0.5),
+  BOMBARDMENT: new Phase("BOMBARDMENT", 3, 0.3),
   SKIRMISH: new Phase("SKIRMISH", 4, 0.4),
-  CONTACT: new Phase("CONTACT", 2, 1.0),
-  PRESS: new Phase("PRESS", 6, 1.5),
-  PURSUIT: new Phase("PURSUIT", 1, 3.0),
+  CONTACT: new Phase("CONTACT", 2, 0.8),
+  PRESS: new Phase("PRESS", 6, 1.0),
+  PURSUIT: new Phase("PURSUIT", 1, 8.0),
 });
 
 
@@ -64,10 +65,12 @@ class PhaseArray {
     return this.values.get(phase);
   }
 
-  scale() {
-    const powers = [...this.values.values()];
-    const maximum = Math.max(...powers);
-    return new PhaseArray(...powers.map((x) => x / maximum));
+  fractional() {
+    return this.scale(1 / Math.max(...this.values.values()));
+  }
+
+  scale(mult) {
+    return new PhaseArray(...[...this.values.values()].map((x) => x * mult));
   }
 }
 
@@ -78,7 +81,7 @@ class Unit {
     this.name = name; // Unit Name
     this.defense = defense; // Constant defensive power
     this.offense = offense; // Offensive Power (varies per phase)
-    this.engagement = this.offense.scale(); // Fraction of max offense unit has in each phase
+    this.engagement = this.offense.fractional(); // Fraction of max offense unit has in each phase
 
     this.morale = 1; // 1 at start of battle, 0 is routed
     this.hp = 1; // 1 is full strength, 0 is destroyed
@@ -93,11 +96,11 @@ class Unit {
   }
 
   effectiveOffense(phase) {
-    return unitStatScaling(this.morale) * this.offense.get(phase);
+    return unitStatScaling(this.morale) * this.hp * this.offense.get(phase);
   }
 
   effectiveDefense() {
-    return unitStatScaling(this.hp) * this.defense;
+    return this.hp * this.defense;
   }
 
   /** Returns the morale loss beyond what the unit had left */
@@ -118,18 +121,56 @@ class UnitFactory {
     this.offense = offense;
   }
 
-  create() {
-    return new Unit(this.name, this.defense, this.offense);
+  create(defBonus = 0, offBonus = 0) {
+    return new Unit(this.name, this.defense * (1 + defBonus), this.offense.scale(1 + offBonus));
   }
 }
 
 
-/** Container for multiple units fighting on the same side */
+/** Fractional bonuses to the defense and offense of a unit. An army's unitBonuses map a UnitFactory to one of these. */
+class UnitBonus {
+  constructor(defBonus = 0, offBonus = 0) {
+    this.defBonus = defBonus;
+    this.offBonus = offBonus;
+  }
+}
+
+
+/**
+ * Terrain changes a battle's constants. Options: phaseDurations (a PhaseArray of extra rounds per phase),
+ * momentum (added after every round), and frontage and damage (fractional changes).
+ */
+class Terrain {
+  constructor(name, { phaseDurations = null, momentum = 0, frontage = 0, damage = 0 } = {}) {
+    this.name = name;
+    this.phaseDurations = phaseDurations ?? new PhaseArray(...new Array(Object.keys(Phases).length).fill(0));
+    this.momentum = momentum;
+    this.frontage = frontage;
+    this.damage = damage;
+  }
+}
+
+
+/* ---------- RULES FOR BATTLE ---------- */
+
+/** Collection of units, with methods for handling their collective behaviour in battle */
 class Army {
-  constructor(name, ...unitFactories) {
+  /** unitBonuses is a Map from UnitFactory to UnitBonus, or null for no bonuses */
+  constructor(name, unitBonuses, ...unitFactories) {
     // Constant attributes
     this.name = name;
-    this.allUnits = unitFactories.map((factory) => factory.create());
+    this.unitBonuses = unitBonuses ?? new Map();
+    this.makeAllUnits(unitFactories); // this.allUnits
+  }
+
+  makeAllUnits(unitFactories) {
+    this.allUnits = unitFactories.map((factory) => {
+      if (this.unitBonuses.has(factory)) {
+        const bonus = this.unitBonuses.get(factory);
+        return factory.create(bonus.defBonus, bonus.offBonus);
+      }
+      return factory.create();
+    });
   }
 
   /** Average over all units */
@@ -159,18 +200,19 @@ class Army {
   }
 
   /** Goes over all units, but places active ones higher in the list */
-  defense() {
+  defense(frontage = DEFENSE_FRONTAGE) {
     const ordered = this.unitsAlive.sort(
       (a, b) => b.active - a.active || b.effectiveDefense() - a.effectiveDefense()
     );
     let defense = 0.0;
     ordered.forEach((unit, index) => {
-      defense += unit.effectiveDefense() * unitContributionWeight(index, DEFENSE_ENGAGEMENT_SCALE);
+      defense += unit.effectiveDefense() * unitContributionWeight(index, frontage);
     });
     return defense;
   }
 
-  offenseAtPhase(phase) {
+  /** Goes over all active units, sorting first by engagement and then by effective offense */
+  offenseAtPhase(phase, frontage = OFFENSE_FRONTAGE) {
     const ordered = this.unitsActive.sort(
       (a, b) =>
         b.engagement.get(phase) - a.engagement.get(phase) ||
@@ -178,7 +220,7 @@ class Army {
     );
     let offense = 0.0;
     ordered.forEach((unit, index) => {
-      offense += unit.effectiveOffense(phase) * unitContributionWeight(index, OFFENSE_ENGAGEMENT_SCALE);
+      offense += unit.effectiveOffense(phase) * unitContributionWeight(index, frontage);
     });
     return offense;
   }
@@ -215,14 +257,26 @@ class Army {
 }
 
 
-/* ---------- RULES FOR BATTLE ---------- */
-
 /** Handles two armies fighting each other through a sequence of phases */
 class Battle {
-  constructor(armyA, armyB) {
+  constructor(terrain, armyA, armyB) {
+    this.terrain = terrain;
     this.armyA = armyA;
     this.armyB = armyB;
     this.momentum = 0.0;
+
+    this.buildTerrainEffects(); // Replaces a bunch of constants with local attributes
+  }
+
+  /** Use these instead of the globals throughout */
+  buildTerrainEffects() {
+    this.phaseDurations = new PhaseArray(
+      ...Object.values(Phases).map((phase) => phase.numRounds + this.terrain.phaseDurations.get(phase))
+    );
+    this.extraMomentum = this.terrain.momentum;
+    this.defenseFrontage = DEFENSE_FRONTAGE * (1 + this.terrain.frontage);
+    this.offenseFrontage = OFFENSE_FRONTAGE * (1 + this.terrain.frontage);
+    this.damageScale = DAMAGE_SCALE * (1 + this.terrain.damage);
   }
 
   canRetreat(army) {
@@ -231,9 +285,11 @@ class Battle {
     throw new Error("Army is not part of this battle");
   }
 
+  // MAIN LOOP
   fight() {
     for (const phase of Object.values(Phases)) {
-      for (let k = 0; k < phase.numRounds; k++) {
+      const rounds = Math.trunc(this.phaseDurations.get(phase));
+      for (let k = 0; k < rounds; k++) {
         if (!this.canArmiesFight(phase)) break;
         this.fightRound(phase, k);
       }
@@ -258,12 +314,15 @@ class Battle {
 
   /** roundNum counts from 0 within the phase. The rules do not use it. */
   fightRound(phase, roundNum) {
-    const aOnB = (1 + this.momentum / 2) * (this.armyA.offenseAtPhase(phase) / this.armyB.defense());
-    const bOnA = (1 - this.momentum / 2) * (this.armyB.offenseAtPhase(phase) / this.armyA.defense());
+    const aOnB = (1 + this.momentum / 2) *
+      (this.armyA.offenseAtPhase(phase, this.offenseFrontage) / this.armyB.defense(this.defenseFrontage));
+    const bOnA = (1 - this.momentum / 2) *
+      (this.armyB.offenseAtPhase(phase, this.offenseFrontage) / this.armyA.defense(this.defenseFrontage));
 
-    this.armyA.distributeDamage(phase, DAMAGE_SCALE * bOnA);
-    this.armyB.distributeDamage(phase, DAMAGE_SCALE * aOnB);
-    this.momentum = momentumSigmoid(aOnB - bOnA);
+    this.armyA.distributeDamage(phase, this.damageScale * bOnA);
+    this.armyB.distributeDamage(phase, this.damageScale * aOnB);
+
+    this.momentum = momentumSigmoid(aOnB - bOnA) + this.extraMomentum;
   }
 
   winner() {
@@ -281,9 +340,9 @@ class Battle {
 // Lets Node.js load this file with require(); browsers skip this
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    DEFENSE_ENGAGEMENT_SCALE, OFFENSE_ENGAGEMENT_SCALE,
+    DEFENSE_FRONTAGE, OFFENSE_FRONTAGE,
     MIN_ENGAGEMENT, MIN_MOMENTUM_TO_WITHDRAW, DAMAGE_SCALE,
     momentumSigmoid, unitContributionWeight, unitStatScaling,
-    Phase, Phases, PhaseArray, Unit, UnitFactory, Army, Battle,
+    Phase, Phases, PhaseArray, Unit, UnitFactory, UnitBonus, Terrain, Army, Battle,
   };
 }

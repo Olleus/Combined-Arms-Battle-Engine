@@ -17,6 +17,7 @@ function snapshot(battle, title, { phase = null, inactiveAtStart = new Set() } =
   const armies = [battle.armyA, battle.armyB];
   return {
     title,
+    terrain: battle.terrain.name,
     phase, // null for deployment
     momentum: battle.momentum,
     summaries: armies.map((army) => ({ morale: army.morale, hp: army.hp, canRetreat: battle.canRetreat(army) })),
@@ -24,6 +25,8 @@ function snapshot(battle, title, { phase = null, inactiveAtStart = new Set() } =
       name: unit.name,
       morale: unit.morale,
       hp: unit.hp,
+      defense: unit.defense, // like engagement, these never change during a battle
+      offense: unit.offense,
       engagement: unit.engagement, // never changes during a battle, so it needs no copy
       inactiveAtStart: inactiveAtStart.has(unit),
     }))),
@@ -32,8 +35,8 @@ function snapshot(battle, title, { phase = null, inactiveAtStart = new Set() } =
 
 /** The same battle rules, with a snapshot saved after every round */
 class RecordedBattle extends Battle {
-  constructor(armyA, armyB) {
-    super(armyA, armyB);
+  constructor(terrain, armyA, armyB) {
+    super(terrain, armyA, armyB);
     // Nothing has happened yet
     this.frames = [snapshot(this, "Deployment")];
   }
@@ -108,7 +111,8 @@ function play(battle) {
   advanceRound = () => {
     const isLast = index === frames.length - 1;
     const duration = index === 0 ? DEPLOYMENT_MS : ROUND_MS;
-    showFrame(frames[index], isLast ? () => showResult(battle) : null);
+    if (isLast) showResult(battle); // the result is shown for the whole of the last round
+    showFrame(frames[index], isLast ? () => { pauseButton.disabled = true; } : null);
     index++;
     if (isLast) advanceRound = null;
     else scheduleNextRound(duration);
@@ -135,14 +139,12 @@ function togglePause() {
 
 function showResult(battle) {
   finalText = battle.winner();
-
   canvas.setAttribute("aria-label", `Battlefield. ${finalText}`);
-  pauseButton.disabled = true;
 }
 
 function setLocked(locked) {
   startButton.disabled = locked;
-  form.querySelectorAll("input").forEach((input) => { input.disabled = locked; });
+  form.querySelectorAll("input, select").forEach((control) => { control.disabled = locked; });
 }
 
 function reset() {
@@ -171,7 +173,7 @@ form.addEventListener("submit", (event) => {
 
   const armies = createArmies();
   if (!armies) return;
-  const battle = new RecordedBattle(armies[0], armies[1]).fight();
+  const battle = new RecordedBattle(selectedTerrain(), armies[0], armies[1]).fight();
 
   setLocked(true);
   frame = previous = null;

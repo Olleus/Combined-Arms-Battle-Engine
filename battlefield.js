@@ -226,6 +226,10 @@ function drawUnits(armyIndex) {
   });
 }
 
+const TERRAIN_SIZE = 16;
+const TERRAIN_MARGIN = 10;    // from the left edge
+const TERRAIN_Y = 20;
+const TERRAIN_Y_LOWER = 44;   // used on narrow screens, below the summary line
 const TITLE_SIZE = 20;
 const ARROW_HALF_WIDTH = 16;  // half the arrow head at full momentum
 const ARROW_LABEL_GAP = 22;   // from the middle of the arrow to its label
@@ -321,6 +325,11 @@ function renderScene(nextView) {
     textBlock(titleLines, titleX, titleY, TITLE_SIZE);
     if (finalText) text(finalText, titleX, HEIGHT / 2 + (titleLines.length * lineHeight) / 2, resultSize);
     drawArrow(arrowX);
+    // Top left corner of the visible part of the canvas; one line lower when the centred summary would touch it
+    const left = Math.max(0, cx - visibleWidth / 2) + TERRAIN_MARGIN;
+    const summaryHalf = Math.min(textWidth(summaryText(1, 1), SUMMARY_SIZE), visibleWidth - 8) / 2;
+    const crowded = left - TERRAIN_MARGIN + TERRAIN_MARGIN * 2 + textWidth(frame.terrain, TERRAIN_SIZE) > cx - summaryHalf;
+    text(frame.terrain, left, crowded ? TERRAIN_Y_LOWER : TERRAIN_Y, TERRAIN_SIZE, "#1f2d1f", "left");
   } else {
     const message = narrow ? ["Enter your armies,", "then start the battle"] : ["Enter your armies, then start the battle"];
     textBlock(message, cx, HEIGHT / 2, 18);
@@ -353,7 +362,11 @@ function updateTooltip() {
   if (!hit) return;
 
   const { unit, armyIndex } = hit;
+  // The unit's own defense and offense per phase, not scaled by its current morale or HP
+  const stat = (value) => String(Math.round(value * 10) / 10);
+  const offense = Object.values(Phases).map((phase) => stat(unit.offense.get(phase))).join(" \u2192 ");
   tooltip.textContent = `${unit.name} (${ARMY_NAMES[armyIndex]})\n` +
+    `Defense: ${stat(unit.defense)}\nOffense: ${offense}\n` +
     `Morale: ${Math.round(unit.morale * 100)}%\nHP: ${Math.round(unit.hp * 100)}%`;
   const pageWidth = document.documentElement.clientWidth;
   tooltip.style.left = "0px";
