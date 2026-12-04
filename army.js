@@ -25,6 +25,12 @@ function addCell(row, content, tag = "td") {
 }
 
 const phaseTitle = (phase) => phase.name[0] + phase.name.slice(1).toLowerCase();
+let phaseTooltip = new Map();
+phaseTooltip.set(Phases.BOMBARDMENT, "Long range dueling between artillery");
+phaseTooltip.set(Phases.SKIRMISH, "Ranged and loose fighting in front of rigid formations");
+phaseTooltip.set(Phases.CONTACT, "Hard clash as the main battle lines collide");
+phaseTooltip.set(Phases.PRESS, "Hand-to-hand fighting once armies are locked together");
+phaseTooltip.set(Phases.PURSUIT, "Chasing down of routing units");
 
 /* ---------- Army tables, one per tab ---------- */
 
@@ -65,12 +71,24 @@ function buildTable({ title, eras }, tabIndex) {
   headingCell(top, BOOST_HEADING, { rows: 2, className: "red" });
   headingCell(top, "Defense", { rows: 2 });
   headingCell(top, "Offense", { columns: phases.length });
+
+  top.cells[0].title = "Name of Unit";
+  top.cells[1].title = "Label used for battle animation";
+  top.cells[2].title = "+10% Offense and Defense to this unit type for Blue";
+  top.cells[3].title = "# of units for Blue";
+  top.cells[4].title = "# of units for Red";
+  top.cells[5].title = "+10% Offense and Defense to this unit type for Red";
+  top.cells[6].title = "Ability to resist damage";
+  top.cells[7].title = "Ability to inflict damage";
+
   const second = head.insertRow();
-  phases.forEach((phase) => headingCell(second, phaseTitle(phase)));
+  phases.forEach((phase) => 
+    headingCell(second, phaseTitle(phase)).title = phaseTooltip.get(phase)
+  );
 
   const body = table.createTBody();
   let lastEra = null;
-  UNIT_TYPES.forEach(({ era, label, factory }, typeIndex) => {
+  UNIT_TYPES.forEach(({ era, label, factory, descript }, typeIndex) => {
     if (!eras.includes(era)) return;
     // Era rows are only needed where a table has more than one era
     if (eras.length > 1 && era !== lastEra) {
@@ -79,7 +97,7 @@ function buildTable({ title, eras }, tabIndex) {
     lastEra = era;
 
     const row = body.insertRow();
-    addCell(row, factory.name);
+    addCell(row, factory.name).title = descript;
     addCell(row, label);
 
     const addBoost = (armyIndex) => {

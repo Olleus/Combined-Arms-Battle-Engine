@@ -111,24 +111,24 @@ function drawMoraleBorder(x, y, boxWidth, boxHeight, morale) {
   ctx.fillRect(x + boxWidth - BORDER, top, BORDER, down);         // right
 }
 
-/** X for a destroyed unit, leaving the middle clear so the label stays readable */
-function drawCross(x, y, boxWidth, boxHeight) {
-  const { ctx } = view;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, boxWidth, boxHeight);
-  ctx.rect(x + boxWidth / 2 - 9, y + boxHeight / 2 - 6, 18, 12);
-  ctx.clip("evenodd");
-  ctx.strokeStyle = "#000";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + boxWidth, y + boxHeight);
-  ctx.moveTo(x + boxWidth, y);
-  ctx.lineTo(x, y + boxHeight);
-  ctx.stroke();
-  ctx.restore();
-}
+// /** X for a destroyed unit, leaving the middle clear so the label stays readable */
+// function drawCross(x, y, boxWidth, boxHeight) {
+//   const { ctx } = view;
+//   ctx.save();
+//   ctx.beginPath();
+//   ctx.rect(x, y, boxWidth, boxHeight);
+//   ctx.rect(x + boxWidth / 2 - 9, y + boxHeight / 2 - 6, 18, 12);
+//   ctx.clip("evenodd");
+//   ctx.strokeStyle = "#000";
+//   ctx.lineWidth = 1.5;
+//   ctx.beginPath();
+//   ctx.moveTo(x, y);
+//   ctx.lineTo(x + boxWidth, y + boxHeight);
+//   ctx.moveTo(x + boxWidth, y);
+//   ctx.lineTo(x, y + boxHeight);
+//   ctx.stroke();
+//   ctx.restore();
+// }
 
 const SUMMARY_SIZE = 18;
 const WITHDRAW_LABEL = "Can Freely Withdraw";
@@ -219,7 +219,7 @@ function drawUnits(armyIndex) {
 
     drawMoraleBorder(x, y, boxWidth, boxHeight, morale);
 
-    if (unit.hp === 0) drawCross(x, y, boxWidth, boxHeight);
+    // if (unit.hp === 0) drawCross(x, y, boxWidth, boxHeight);
 
     boxLabel(LABELS.get(unit.name), x + boxWidth / 2, y + boxHeight / 2);
     boxes.push({ x, y, width: boxWidth, height: boxHeight, armyIndex, unit });
