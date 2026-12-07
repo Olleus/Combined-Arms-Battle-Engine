@@ -143,53 +143,57 @@
 
 // Design note from data.py: each tech jump leads to an army that can beat one
 // from the previous era with roughly twice as many units.
+// HA = Heavy Artillery, LA = Light Artillery
+// RC = Ranged Cav, LC = Light Cav, HC = Heavy Cavalry
+// RI = Ranged Inf, HI = Pike Inf, SI = Shock Infantry
+
 const UNIT_TYPES = [
   // Medieval
   // { era: "Medieval", label: "BO", factory: new UnitFactory("Bombard",           55, new PhaseArray( 10,   2,   0,   0,   0)) },
-  { era: "Medieval", label: "XB", factory: new UnitFactory("Crossbowman",     75, new PhaseArray(  0,  65,   5,  15,  40)),
+  { era: "Medieval", label: "RI", factory: new UnitFactory("Crossbowman",     75, new PhaseArray(  0,  65,   5,  15,  40)),
     descript: "Ranged infantry highly specialised for skirmishing"},
-  { era: "Medieval", label: "HA", factory: new UnitFactory("Horse Archer",    85, new PhaseArray(  0,  55,  35,  10,  70)),
+  { era: "Medieval", label: "RC", factory: new UnitFactory("Horse Archer",    85, new PhaseArray(  0,  55,  35,  10,  70)),
     descript: "Well rounded ranged cavalry most suited to skirmishing"},
-  { era: "Medieval", label: "ST", factory: new UnitFactory("Stratiot",        90, new PhaseArray(  0,  40,  70,  30, 110)),
+  { era: "Medieval", label: "LC", factory: new UnitFactory("Stratiot",        90, new PhaseArray(  0,  40,  70,  30, 110)),
     descript: "All-round light cavalry that excels in pursuit"},
-  { era: "Medieval", label: "KN", factory: new UnitFactory("Knight",         105, new PhaseArray(  0,  25,  95,  55,  90)),
+  { era: "Medieval", label: "HC", factory: new UnitFactory("Knight",         105, new PhaseArray(  0,  25,  95,  55,  90)),
     descript: "Heavy melee cavalry with a devastating charge"},
-  { era: "Medieval", label: "PK", factory: new UnitFactory("Pikeman",        120, new PhaseArray(  0,   0,  80,  65,  30)),
+  { era: "Medieval", label: "HI", factory: new UnitFactory("Pikeman",        120, new PhaseArray(  0,   0,  80,  65,  30)),
     descript: "Melee infantry with the high defense"},
-  { era: "Medieval", label: "HB", factory: new UnitFactory("Halberdier",     115, new PhaseArray(  0,   0,  55,  95,  40)),
+  { era: "Medieval", label: "SI", factory: new UnitFactory("Halberdier",     115, new PhaseArray(  0,   0,  55,  95,  40)),
     descript: "Melee infantry specialised for the press"},
 
   // Pike & Shot
-  { era: "Pike & Shot", label: "CV", factory: new UnitFactory("Culverin",      65, new PhaseArray( 45,  25,   0,   0,   0)),
+  { era: "Pike & Shot", label: "HA", factory: new UnitFactory("Culverin",      65, new PhaseArray( 45,  25,   0,   0,   0)),
     descript: "Heavy artillery best at long range bombardment"},
-  { era: "Pike & Shot", label: "FA", factory: new UnitFactory("Falconet",      70, new PhaseArray( 35,  40,   0,   0,   0)),
+  { era: "Pike & Shot", label: "LA", factory: new UnitFactory("Falconet",      70, new PhaseArray( 35,  40,   0,   0,   0)),
     descript: "Light artillery balanced for both ranged phases"},
-  { era: "Pike & Shot", label: "MK", factory: new UnitFactory("Musketman",     90, new PhaseArray(  0, 105,  25,  40,  60)),
+  { era: "Pike & Shot", label: "RI", factory: new UnitFactory("Musketman",     90, new PhaseArray(  0, 105,  25,  40,  60)),
     descript: "Ranged infantry highly specialised for skirmishing"},
-  { era: "Pike & Shot", label: "PI", factory: new UnitFactory("Pistoleer",    110, new PhaseArray(  0,  90,  70,  60, 110)),
+  { era: "Pike & Shot", label: "RC", factory: new UnitFactory("Pistoleer",    110, new PhaseArray(  0,  90,  70,  60, 110)),
     descript: "Well rounded ranged cavalry most suited to skirmishing"},
-  { era: "Pike & Shot", label: "HU", factory: new UnitFactory("Hussar",       130, new PhaseArray(  0,  50, 135,  90, 130)),
+  { era: "Pike & Shot", label: "HC", factory: new UnitFactory("Hussar",       130, new PhaseArray(  0,  50, 135,  90, 130)),
     descript: "Heavy melee cavalry with a devastating charge"},
-  { era: "Pike & Shot", label: "PS", factory: new UnitFactory("Pike Square",  160, new PhaseArray(  0,   0, 105, 140,  50)),
+  { era: "Pike & Shot", label: "HI", factory: new UnitFactory("Pike Square",  160, new PhaseArray(  0,   0, 105, 140,  50)),
     descript: "Melee infantry with the high defense"},
-  { era: "Pike & Shot", label: "LK", factory: new UnitFactory("Landsknecht",  150, new PhaseArray(  0,   0,  80, 160,  70)),
+  { era: "Pike & Shot", label: "SI", factory: new UnitFactory("Landsknecht",  150, new PhaseArray(  0,   0,  80, 160,  70)),
     descript: "Melee infantry specialised for the press"},
 
   // Napoleonic
   // Here "Contact" is short musket range (~50m), rather than the charge itself, and all melee combat is "Press"
-  { era: "Napoleonic", label: "12", factory: new UnitFactory("12 Pounder",     85, new PhaseArray( 65,  35,   0,   0,   0)),
+  { era: "Napoleonic", label: "HA", factory: new UnitFactory("12 Pounder",     85, new PhaseArray( 65,  35,   0,   0,   0)),
     descript: "Heavy artillery best at long range bombardment"},
-  { era: "Napoleonic", label: "06", factory: new UnitFactory("6 Pounder",      90, new PhaseArray( 50,  58,   0,   0,   0)),
+  { era: "Napoleonic", label: "LA", factory: new UnitFactory("6 Pounder",      90, new PhaseArray( 50,  58,   0,   0,   0)),
     descript: "Light artillery balanced for both ranged phases"},
-  { era: "Napoleonic", label: "RF", factory: new UnitFactory("Rifleman",      160, new PhaseArray(  0, 140,  70,  50,  90)),
+  { era: "Napoleonic", label: "RI", factory: new UnitFactory("Rifleman",      160, new PhaseArray(  0, 140,  70,  50,  90)),
     descript: "Ranged line infantry highly specialised for skirmishing"},
-  { era: "Napoleonic", label: "SP", factory: new UnitFactory("Spahi",         170, new PhaseArray(  0, 120,  90, 100, 200)),
+  { era: "Napoleonic", label: "LC", factory: new UnitFactory("Spahi",         170, new PhaseArray(  0, 120,  90, 100, 200)),
     descript: "All-round light cavalry that excels in pursuit"},
-  { era: "Napoleonic", label: "FU", factory: new UnitFactory("Fusilier",      190, new PhaseArray(  0, 100, 130,  90,  95)),
+  { era: "Napoleonic", label: "HI", factory: new UnitFactory("Fusilier",      190, new PhaseArray(  0, 100, 130,  90,  95)),
     descript: "General line infantry without major weaknesses"},
-  { era: "Napoleonic", label: "GR", factory: new UnitFactory("Grenadier",     220, new PhaseArray(  0,  50, 150, 140, 100)),
+  { era: "Napoleonic", label: "SI", factory: new UnitFactory("Grenadier",     220, new PhaseArray(  0,  50, 150, 140, 100)),
     descript: "Line infantry specialised in defense and melee combat"},
-  { era: "Napoleonic", label: "CU", factory: new UnitFactory("Cuirassier",    205, new PhaseArray(  0,   0, 120, 180, 180)),
+  { era: "Napoleonic", label: "HC", factory: new UnitFactory("Cuirassier",    205, new PhaseArray(  0,   0, 120, 180, 180)),
     descript: "Heavy cavalry highly specialised for hand-to-hand combat"}
 ];
 

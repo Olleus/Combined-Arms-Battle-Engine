@@ -150,7 +150,7 @@ function setLocked(locked) {
 function reset() {
   currentBattle = null;   // also cancels an export in progress
   exportButton.disabled = true;
-  exportButton.textContent = "Export GIF";
+  exportButton.textContent = EXPORT_LABEL;
   exportStatus.textContent = "";
   clearTimeout(timerId);
   cancelAnimationFrame(animationId);
@@ -185,7 +185,7 @@ form.addEventListener("submit", (event) => {
 
 byId("reset").addEventListener("click", reset);
 pauseButton.addEventListener("click", togglePause);
-exportButton.addEventListener("click", exportGif);
+exportButton.addEventListener("click", exportVideo);
 
 /* ---------- Hints ---------- */
 

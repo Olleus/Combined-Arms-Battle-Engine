@@ -9,6 +9,9 @@
 
 const ARMY_NAMES = ["Blue Army", "Red Army"];
 const MAX_UNITS = 60;
+const ICON_DIR = "icons/";   // folder next to index.html with one PNG per label (HA.png, LC.png, ...)
+const iconFile = (label) => `${ICON_DIR}${label}.png`;
+const ICON_HEIGHT = 24;      // icons are 48x32, shown smaller in the table rows
 
 
 /* ---------- Page elements ---------- */
@@ -22,6 +25,14 @@ function addCell(row, content, tag = "td") {
   cell.append(content);
   row.append(cell);
   return cell;
+}
+
+/** The unit's icon, found from its label. If the image is missing, the browser shows the label as text instead. */
+function addIconCell(row, label) {
+  const image = document.createElement("img");
+  Object.assign(image, { src: iconFile(label), alt: label, height: ICON_HEIGHT });
+  Object.assign(image.style, { display: "block", margin: "0 auto" });
+  return addCell(row, image);
 }
 
 const phaseTitle = (phase) => phase.name[0] + phase.name.slice(1).toLowerCase();
@@ -56,7 +67,8 @@ function headingCell(row, content, { rows = 1, columns = 1, className = "" } = {
 }
 
 /**
- * Columns: Unit, Label, Blue boost, Blue Army, Red Army, Red boost, Defense, then attack in each phase shown.
+ * Columns: Unit (a name column and an icon column under one heading), Blue boost, Blue Army, Red Army,
+ * Red boost, Defense, then attack in each phase shown.
  * The boost columns hold check boxes for UNIT_BONUSES.generalBoost.
  */
 function buildTable({ title, eras }, tabIndex) {
@@ -65,24 +77,23 @@ function buildTable({ title, eras }, tabIndex) {
 
   const head = table.createTHead();
   const top = head.insertRow();
-  ["Unit", "Label"].forEach((name) => headingCell(top, name, { rows: 2 }));
+  headingCell(top, "Unit", { rows: 2, columns: 2 });   // covers the name and icon columns
   headingCell(top, BOOST_HEADING, { rows: 2, className: "blue" });
   ARMY_NAMES.forEach((name, i) => headingCell(top, name, { rows: 2, className: i ? "red" : "blue" }));
   headingCell(top, BOOST_HEADING, { rows: 2, className: "red" });
   headingCell(top, "Defense", { rows: 2 });
   headingCell(top, "Offense", { columns: phases.length });
 
-  top.cells[0].title = "Name of Unit";
-  top.cells[1].title = "Label used for battle animation";
-  top.cells[2].title = "+10% Offense and Defense to this unit type for Blue";
-  top.cells[3].title = "# of units for Blue";
-  top.cells[4].title = "# of units for Red";
-  top.cells[5].title = "+10% Offense and Defense to this unit type for Red";
-  top.cells[6].title = "Ability to resist damage";
-  top.cells[7].title = "Ability to inflict damage";
+  top.cells[0].title = "Name of unit, and the icon for its role used in the battle animation";
+  top.cells[1].title = "+10% Offense and Defense to this unit type for Blue";
+  top.cells[2].title = "# of units for Blue";
+  top.cells[3].title = "# of units for Red";
+  top.cells[4].title = "+10% Offense and Defense to this unit type for Red";
+  top.cells[5].title = "Ability to resist damage";
+  top.cells[6].title = "Ability to inflict damage";
 
   const second = head.insertRow();
-  phases.forEach((phase) => 
+  phases.forEach((phase) =>
     headingCell(second, phaseTitle(phase)).title = phaseTooltip.get(phase)
   );
 
@@ -97,8 +108,11 @@ function buildTable({ title, eras }, tabIndex) {
     lastEra = era;
 
     const row = body.insertRow();
-    addCell(row, factory.name).title = descript;
-    addCell(row, label);
+    // The name sits against the icon, with no line between them
+    const nameCell = addCell(row, factory.name);
+    nameCell.title = descript;
+    Object.assign(nameCell.style, { textAlign: "right", borderRightStyle: "none" });
+    addIconCell(row, label).style.borderLeftStyle = "none";
 
     const addBoost = (armyIndex) => {
       const box = document.createElement("input");
