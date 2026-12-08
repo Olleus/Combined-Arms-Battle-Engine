@@ -35,8 +35,8 @@ function snapshot(battle, title, { phase = null, inactiveAtStart = new Set() } =
 
 /** The same battle rules, with a snapshot saved after every round */
 class RecordedBattle extends Battle {
-  constructor(terrain, armyA, armyB) {
-    super(terrain, armyA, armyB);
+  constructor(terrain, armyA, armyB, randomScale = 0) {
+    super(terrain, armyA, armyB, randomScale);
     // Nothing has happened yet
     this.frames = [snapshot(this, "Deployment")];
   }
@@ -173,7 +173,7 @@ form.addEventListener("submit", (event) => {
 
   const armies = createArmies();
   if (!armies) return;
-  const battle = new RecordedBattle(selectedTerrain(), armies[0], armies[1]).fight();
+  const battle = new RecordedBattle(selectedTerrain(), armies[0], armies[1], selectedRandomness()).fight();
 
   setLocked(true);
   frame = previous = null;

@@ -161,6 +161,8 @@ class Army {
     this.name = name;
     this.unitBonuses = unitBonuses ?? new Map();
     this.makeAllUnits(unitFactories); // this.allUnits
+
+    this.randomScale = 0; // Set by Battle()
   }
 
   makeAllUnits(unitFactories) {
@@ -211,18 +213,18 @@ class Army {
     return defense;
   }
 
-  /** Goes over all active units, sorting first by engagement and then by effective offense */
+  /** Goes over all active units, sorting first by effective offense and then by engagement*/
   offenseAtPhase(phase, frontage = OFFENSE_FRONTAGE) {
     const ordered = this.unitsActive.sort(
       (a, b) =>
-        b.engagement.get(phase) - a.engagement.get(phase) ||
-        b.effectiveOffense(phase) - a.effectiveOffense(phase)
+        b.effectiveOffense(phase) - a.effectiveOffense(phase) ||
+        b.engagement.get(phase) - a.engagement.get(phase)
     );
     let offense = 0.0;
     ordered.forEach((unit, index) => {
       offense += unit.effectiveOffense(phase) * unitContributionWeight(index, frontage);
     });
-    return offense;
+    return offense * this.rollRandom();
   }
 
   distributeDamage(phase, damage) {
@@ -238,7 +240,7 @@ class Army {
       sum(this.unitsActive, (unit) => unit.engagement.get(phase) + MIN_ENGAGEMENT) / this.allUnits.length;
     let excess = 0.0;
     for (const unit of this.unitsActive) {
-      const share = (unit.engagement.get(phase) + MIN_ENGAGEMENT) / meanEngagement;
+      const share = (unit.engagement.get(phase) + MIN_ENGAGEMENT) / meanEngagement * this.rollRandom();
       excess += unit.takeDamage(damage * share, damage ** 2 * phase.lethality * share) / share;
     }
 
@@ -254,16 +256,25 @@ class Army {
       unit.hp = 1.0;
     }
   }
+
+  /** A random factor between 1 - randomScale and 1 + randomScale (always 1 when randomScale is 0) */
+  rollRandom() {
+    return 1 - this.randomScale + 2 * this.randomScale * Math.random();
+  }
 }
 
 
 /** Handles two armies fighting each other through a sequence of phases */
 class Battle {
-  constructor(terrain, armyA, armyB) {
+  constructor(terrain, armyA, armyB, randomScale = 0) {
     this.terrain = terrain;
     this.armyA = armyA;
     this.armyB = armyB;
     this.momentum = 0.0;
+
+    // Transfer randomness
+    this.armyA.randomScale = randomScale;
+    this.armyB.randomScale = randomScale;
 
     this.buildTerrainEffects(); // Replaces a bunch of constants with local attributes
   }

@@ -1,8 +1,8 @@
 "use strict";
 /*
  * Battlefield: canvas drawing and unit tooltips.
- * Needs army.js to be loaded first. Draws the playback state (frame, previous, elapsed,
- * finalText) held in ui.js.
+ * Needs army.js to be loaded first (it also holds iconFile). Draws the playback state (frame, previous,
+ * elapsed, finalText) held in ui.js.
  */
 
 
@@ -11,7 +11,8 @@
 const LABELS = new Map(UNIT_TYPES.map((t) => [t.factory.name, t.label]));
 
 const ARMY_COLORS = ["#1d4fb8", "#b3261e"];  // canvas text and arrows
-const BOX_COLORS = ["#74aaf7", "#f58b82"];   // unit box interiors
+const BOX_COLORS = ["#8fbaf9", "#f7a29b"];   // unit box interiors (light, so the icons stand out)
+const ICON_COLORS = ["#0442c9", "#c7170e"];  // the icons' black becomes this, per army (dark)
 const ROUND_MS = 3000;       // includes the slide
 const DEPLOYMENT_MS = 1000;
 const SLIDE_MS = 1000;
@@ -31,11 +32,15 @@ let pointer = null;     // last pointer position over the canvas
 /* ---------- Drawing ---------- */
 
 const HEIGHT = 560;
-const BACKGROUND = "#d5edc4";
+const BACKGROUND = "#d5edc4";       // used if a terrain has no background of its own
+
+/** The battlefield colour for a terrain, found from its name in TERRAINS (see index.html) */
+const TERRAIN_BACKGROUNDS = new Map(Object.values(TERRAINS).map(({ terrain, background }) => [terrain.name, background]));
+const backgroundFor = (terrainName) => TERRAIN_BACKGROUNDS.get(terrainName) ?? BACKGROUND;
 const BOX_ASPECT = 1.5;             // box width / height
 const BOX_MAX_WIDTH = 48;
-const BORDER = 3;                   // morale border thickness
-const SLOT_MIN = 32;                // boxes are at least 30 x 20, leaving fill visible around labels
+const BORDER = 2;                   // morale border thickness
+const SLOT_MIN = 32;                // boxes are at least 30 x 20
 const BACK_EDGE = 40;               // distance of a fully-back box from the top or bottom
 const BACK_EDGE_STACKED = 54;       // leaves room for a second summary line
 const FRONT_EDGE = 226;             // distance of a fully-forward box edge; leaves an empty middle band
@@ -88,6 +93,60 @@ const isNarrow = () => view.visibleWidth < 500;
 /** 1 is fully opaque; 0 is 90% transparent */
 const opacity = (value) => 0.1 + 0.9 * value;
 
+
+/* ---------- Unit icons ---------- */
+
+/*
+ * Each unit shows its role icon (a black PNG with a transparent background, 48 x 32) on its light box
+ * fill. The black is replaced by the army's ICON_COLORS entry (keeping every pixel's transparency), once
+ * per army and icon, the first time it is needed; the recoloured picture is then reused for every frame.
+ * At the largest box size the icon is drawn at its own size; in smaller boxes it shrinks with the box.
+ * If an icon has not loaded (or is missing), the unit's two-letter label is shown instead.
+ * The picture files are loaded from the icons folder. To export a GIF the page should be served over
+ * http(s): some browsers refuse to read canvas pixels once pictures from local files have been drawn on it.
+ */
+
+const iconImages = new Map();    // label -> loaded picture
+const tintedIcons = new Map();   // "army:label" -> recoloured canvas
+
+new Set(LABELS.values()).forEach((label) => {
+  const image = new Image();
+  image.onload = () => {
+    iconImages.set(label, image);
+    draw();   // a battle may already be on screen
+  };
+  image.src = iconFile(label);
+});
+
+/** The icon in an army's colour, or null if it has not loaded. Made on first use, then kept. */
+function tintedIcon(armyIndex, label) {
+  const key = `${armyIndex}:${label}`;
+  if (tintedIcons.has(key)) return tintedIcons.get(key);
+  const image = iconImages.get(label);
+  if (!image) return null;   // not stored, so a later call can still succeed
+
+  const icon = document.createElement("canvas");
+  icon.width = image.naturalWidth;
+  icon.height = image.naturalHeight;
+  const iconCtx = icon.getContext("2d");
+  iconCtx.drawImage(image, 0, 0);
+  iconCtx.globalCompositeOperation = "source-in";   // paint only where the icon is, keeping its transparency
+  iconCtx.fillStyle = ICON_COLORS[armyIndex];
+  iconCtx.fillRect(0, 0, icon.width, icon.height);
+  tintedIcons.set(key, icon);
+  return icon;
+}
+
+/** Centres a unit's icon in its box. Never scaled up; scaled down when the box is smaller than the icon. */
+function drawIcon(image, x, y, boxWidth, boxHeight) {   // image: an image or a canvas
+  const { ctx } = view;
+  const scale = Math.min(1, boxWidth / (image.naturalWidth ?? image.width), boxHeight / (image.naturalHeight ?? image.height));
+  const w = (image.naturalWidth ?? image.width) * scale;
+  const h = (image.naturalHeight ?? image.height) * scale;
+  ctx.drawImage(image, Math.round(x + (boxWidth - w) / 2), Math.round(y + (boxHeight - h) / 2), w, h);
+}
+
+/** Only used when an icon is not available */
 function boxLabel(value, x, y) {
   text(value, x, y, 10, "#000");
 }
@@ -201,6 +260,8 @@ function drawUnits(armyIndex) {
 
   // With no previous frame (deployment), there is nothing to move from
   const before = previous ?? frame;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
 
   units.forEach((unit, i) => {
     const from = before.armies[armyIndex][i];
@@ -210,18 +271,22 @@ function drawUnits(armyIndex) {
     const x = left + i * slot + 1;
     const y = positionY(position);
 
-    // Background fades with HP
+    const label = LABELS.get(unit.name);
+    const icon = tintedIcon(armyIndex, label);
+
+    // The whole interior (fill and icon, or fill and label) fades together with HP
     ctx.globalAlpha = opacity(hp);
     ctx.fillStyle = BOX_COLORS[armyIndex];
     // The fill stays inside the border area, so it is the same size at every morale level
     ctx.fillRect(x + BORDER, y + BORDER, boxWidth - 2 * BORDER, boxHeight - 2 * BORDER);
-    ctx.globalAlpha = 1; // only the background fades
+    if (icon) drawIcon(icon, x, y, boxWidth, boxHeight);
+    else boxLabel(label, x + boxWidth / 2, y + boxHeight / 2);
+    ctx.globalAlpha = 1; // the morale border does not fade
 
     drawMoraleBorder(x, y, boxWidth, boxHeight, morale);
 
     // if (unit.hp === 0) drawCross(x, y, boxWidth, boxHeight);
 
-    boxLabel(LABELS.get(unit.name), x + boxWidth / 2, y + boxHeight / 2);
     boxes.push({ x, y, width: boxWidth, height: boxHeight, armyIndex, unit });
   });
 }
@@ -307,7 +372,8 @@ function drawArrow(x) {
 function renderScene(nextView) {
   view = nextView;
   const { ctx, width, frame, finalText, centre: cx, visibleWidth } = view;
-  ctx.fillStyle = BACKGROUND;
+  // During a battle the terrain being fought on; before one, the terrain picked in the drop down
+  ctx.fillStyle = backgroundFor(frame ? frame.terrain : selectedTerrain().name);
   ctx.fillRect(0, 0, width, HEIGHT);
 
   const narrow = isNarrow();
@@ -364,7 +430,7 @@ function updateTooltip() {
   const { unit, armyIndex } = hit;
   // The unit's own defense and offense per phase, not scaled by its current morale or HP
   const stat = (value) => String(Math.round(value * 10) / 10);
-  const offense = Object.values(Phases).map((phase) => stat(unit.offense.get(phase))).join(" \u2192 ");
+  const offense = Object.values(Phases).map((phase) => stat(unit.offense.get(phase))).join(" → ");
   tooltip.textContent = `${unit.name} (${ARMY_NAMES[armyIndex]})\n` +
     `Defense: ${stat(unit.defense)}\nOffense: ${offense}\n` +
     `Morale: ${Math.round(unit.morale * 100)}%\nHP: ${Math.round(unit.hp * 100)}%`;
@@ -393,3 +459,4 @@ document.addEventListener("pointerdown", (event) => { if (event.target !== canva
 window.addEventListener("scroll", clearPointer, { passive: true });
 fieldWrap.addEventListener("scroll", () => { pointer = null; draw(); }, { passive: true });
 window.addEventListener("resize", draw);
+terrainSelect.addEventListener("change", () => { if (!frame) draw(); });   // the empty field shows the chosen terrain

@@ -9,6 +9,9 @@
 
 const ARMY_NAMES = ["Blue Army", "Red Army"];
 const MAX_UNITS = 60;
+const ICON_DIR = "icons/";   // folder next to index.html with one PNG per label (HA.png, LC.png, ...)
+const iconFile = (label) => `${ICON_DIR}${label}.png`;
+const ICON_HEIGHT = 24;      // icons are 48x32, shown smaller in the table rows
 
 
 /* ---------- Page elements ---------- */
@@ -22,6 +25,14 @@ function addCell(row, content, tag = "td") {
   cell.append(content);
   row.append(cell);
   return cell;
+}
+
+/** The unit's icon, found from its label. If the image is missing, the browser shows the label as text instead. */
+function addIconCell(row, label) {
+  const image = document.createElement("img");
+  Object.assign(image, { src: iconFile(label), alt: label, height: ICON_HEIGHT });
+  Object.assign(image.style, { display: "block", margin: "0 auto" });
+  return addCell(row, image);
 }
 
 const phaseTitle = (phase) => phase.name[0] + phase.name.slice(1).toLowerCase();
@@ -46,18 +57,41 @@ let activeTab = 0;
 const countId = (tab, army, type) => `count-${tab}-${army}-${type}`;
 const countInput = (tab, army, type) => byId(countId(tab, army, type));
 
-/** Check boxes that give a unit type UNIT_BONUSES.generalBoost. This heading assumes that bonus is +10%. */
-const BOOST_HEADING = "+10%";
-const boostId = (tab, army, type) => `boost-${tab}-${army}-${type}`;
-const boostInput = (tab, army, type) => byId(boostId(tab, army, type));
+/**
+ * Two check boxes per unit type and army. Ticking one gives that unit type the matching UNIT_BONUSES entry,
+ * ticking both gives UNIT_BONUSES.bonus15. The headings assume bonus5 is +5% and bonus10 is +10%.
+ */
+const BOOSTS = [
+  { heading: "+5%", bonus: "bonus5" },
+  { heading: "+10%", bonus: "bonus10" },
+];
+const boostId = (tab, army, type, level) => `boost-${tab}-${army}-${type}-${level}`;
+const boostInput = (tab, army, type, level) => byId(boostId(tab, army, type, level));
+
+/** A heading written sideways, reading from the bottom up, for the narrow boost columns */
+function sidewaysHeading(row, content, className) {
+  const label = document.createElement("span");
+  label.textContent = content;
+  Object.assign(label.style, { display: "inline-block", transform: "rotate(180deg)" });
+  const cell = headingCell(row, label, { rows: 2, className });
+  Object.assign(cell.style, { writingMode: "vertical-rl", padding: "5px 6px" });
+  return cell;
+}
+
+/** Cells that sit side by side with no vertical line between them */
+function joinCells(left, right) {
+  left.style.borderRightStyle = "none";
+  right.style.borderLeftStyle = "none";
+}
 
 function headingCell(row, content, { rows = 1, columns = 1, className = "" } = {}) {
   return Object.assign(addCell(row, content, "th"), { rowSpan: rows, colSpan: columns, className });
 }
 
 /**
- * Columns: Unit, Label, Blue boost, Blue Army, Red Army, Red boost, Defense, then attack in each phase shown.
- * The boost columns hold check boxes for UNIT_BONUSES.generalBoost.
+ * Columns: Unit (a name column and an icon column under one heading), Blue +5%, Blue +10%, Blue Army,
+ * Red Army, Red +5%, Red +10%, Defense, then attack in each phase shown.
+ * The boost columns hold check boxes for the UNIT_BONUSES entries (see BOOSTS).
  */
 function buildTable({ title, eras }, tabIndex) {
   const phases = Object.values(Phases).filter((phase) => !HIDDEN_PHASES[title]?.includes(phase));
@@ -65,24 +99,24 @@ function buildTable({ title, eras }, tabIndex) {
 
   const head = table.createTHead();
   const top = head.insertRow();
-  ["Unit", "Label"].forEach((name) => headingCell(top, name, { rows: 2 }));
-  headingCell(top, BOOST_HEADING, { rows: 2, className: "blue" });
+  headingCell(top, "Unit", { rows: 2, columns: 2 });   // covers the name and icon columns
+  const blueBoosts = BOOSTS.map(({ heading }) => sidewaysHeading(top, heading, "blue"));
+  joinCells(...blueBoosts);
   ARMY_NAMES.forEach((name, i) => headingCell(top, name, { rows: 2, className: i ? "red" : "blue" }));
-  headingCell(top, BOOST_HEADING, { rows: 2, className: "red" });
+  const redBoosts = BOOSTS.map(({ heading }) => sidewaysHeading(top, heading, "red"));
+  joinCells(...redBoosts);
   headingCell(top, "Defense", { rows: 2 });
   headingCell(top, "Offense", { columns: phases.length });
 
-  top.cells[0].title = "Name of Unit";
-  top.cells[1].title = "Label used for battle animation";
-  top.cells[2].title = "+10% Offense and Defense to this unit type for Blue";
+  blueBoosts.forEach((cell, i) => { cell.title = `${BOOSTS[i].heading} Offense and Defense to this unit type for Blue`; });
+  redBoosts.forEach((cell, i) => { cell.title = `${BOOSTS[i].heading} Offense and Defense to this unit type for Red`; });
   top.cells[3].title = "# of units for Blue";
   top.cells[4].title = "# of units for Red";
-  top.cells[5].title = "+10% Offense and Defense to this unit type for Red";
-  top.cells[6].title = "Ability to resist damage";
-  top.cells[7].title = "Ability to inflict damage";
+  top.cells[7].title = "Ability to resist damage";
+  top.cells[8].title = "Ability to inflict damage";
 
   const second = head.insertRow();
-  phases.forEach((phase) => 
+  phases.forEach((phase) =>
     headingCell(second, phaseTitle(phase)).title = phaseTooltip.get(phase)
   );
 
@@ -92,19 +126,29 @@ function buildTable({ title, eras }, tabIndex) {
     if (!eras.includes(era)) return;
     // Era rows are only needed where a table has more than one era
     if (eras.length > 1 && era !== lastEra) {
-      headingCell(body.insertRow(), era, { columns: 7 + phases.length, className: "era" });
+      headingCell(body.insertRow(), era, { columns: 9 + phases.length, className: "era" });
     }
     lastEra = era;
 
     const row = body.insertRow();
-    addCell(row, factory.name).title = descript;
-    addCell(row, label);
+    // The name sits against the icon, with no line between them
+    const nameCell = addCell(row, factory.name);
+    nameCell.title = descript;
+    Object.assign(nameCell.style, { textAlign: "right", borderRightStyle: "none" });
+    addIconCell(row, label).style.borderLeftStyle = "none";
 
-    const addBoost = (armyIndex) => {
-      const box = document.createElement("input");
-      Object.assign(box, { type: "checkbox", id: boostId(tabIndex, armyIndex, typeIndex) });
-      box.setAttribute("aria-label", `${ARMY_NAMES[armyIndex]}: ${BOOST_HEADING} for ${factory.name} (${title} tab)`);
-      addCell(row, box).className = "boost";
+    // Two check boxes side by side with no line between them
+    const addBoosts = (armyIndex) => {
+      const cells = BOOSTS.map(({ heading }, level) => {
+        const box = document.createElement("input");
+        Object.assign(box, { type: "checkbox", id: boostId(tabIndex, armyIndex, typeIndex, level) });
+        box.setAttribute("aria-label", `${ARMY_NAMES[armyIndex]}: ${heading} for ${factory.name} (${title} tab)`);
+        const cell = addCell(row, box);
+        Object.assign(cell, { className: "boost" });
+        cell.style.padding = "5px 6px";
+        return cell;
+      });
+      joinCells(...cells);
     };
     const addCount = (armyIndex) => {
       const input = document.createElement("input");
@@ -113,10 +157,10 @@ function buildTable({ title, eras }, tabIndex) {
       input.setAttribute("aria-label", `${ARMY_NAMES[armyIndex]}: number of ${factory.name} (${title} tab)`);
       addCell(row, input);
     };
-    addBoost(0);
+    addBoosts(0);
     addCount(0);
     addCount(1);
-    addBoost(1);
+    addBoosts(1);
 
     [factory.defense, ...phases.map((phase) => factory.offense.get(phase))]
       .forEach((value) => addCell(row, String(value)));
@@ -124,11 +168,11 @@ function buildTable({ title, eras }, tabIndex) {
 
   const foot = table.createTFoot().insertRow();
   headingCell(foot, `Total (1 to ${MAX_UNITS})`, { columns: 2 });
-  headingCell(foot, ""); // under the first boost column
+  headingCell(foot, "", { columns: BOOSTS.length }); // under the first boost columns
   ARMY_NAMES.forEach((_, armyIndex) => {
     headingCell(foot, "0").id = `total-${tabIndex}-${armyIndex}`;
   });
-  headingCell(foot, ""); // under the second boost column
+  headingCell(foot, "", { columns: BOOSTS.length }); // under the second boost columns
   headingCell(foot, "~30 Units per Army Recommended", { columns: 1 + phases.length });
   return table;
 }
@@ -186,9 +230,17 @@ function readCounts(armyIndex, tab = activeTab) {
   return { counts, valid, total: counts.reduce((a, b) => a + b, 0) };
 }
 
-/** Which unit types have their boost box ticked for one army on one tab */
+/**
+ * The bonus for each unit type of one army on one tab: the UNIT_BONUSES entry for one ticked box,
+ * UNIT_BONUSES.bonus15 for both, or null for none
+ */
 function readBoosts(armyIndex, tab = activeTab) {
-  return UNIT_TYPES.map((_, typeIndex) => Boolean(boostInput(tab, armyIndex, typeIndex)?.checked));
+  return UNIT_TYPES.map((_, typeIndex) => {
+    const ticked = BOOSTS.map((_, level) => Boolean(boostInput(tab, armyIndex, typeIndex, level)?.checked));
+    if (ticked.every(Boolean)) return UNIT_BONUSES.bonus15;
+    const level = ticked.indexOf(true);
+    return level < 0 ? null : UNIT_BONUSES[BOOSTS[level].bonus];
+  });
 }
 
 function updateTotals() {
@@ -217,10 +269,10 @@ function createArmies() {
   if (problems.length) return null;
 
   return entries.map(({ counts }, i) => {
-    // Unit types with a ticked box get the general boost
+    // Unit types with a ticked box get the matching bonus
     const boosts = readBoosts(i);
     const unitBonuses = new Map(
-      UNIT_TYPES.filter((_, t) => boosts[t]).map((type) => [type.factory, UNIT_BONUSES.generalBoost]));
+      UNIT_TYPES.flatMap((type, t) => (boosts[t] ? [[type.factory, boosts[t]]] : [])));
     return new Army(ARMY_NAMES[i], unitBonuses,
       ...UNIT_TYPES.flatMap((type, t) => Array(counts[t]).fill(type.factory)));
   });
@@ -232,8 +284,57 @@ const terrainSelect = byId("terrain");
 Object.entries(TERRAINS).forEach(([key, { terrain, descript }]) =>
   terrainSelect.append(new Option(`${terrain.name}: ${descript}`, key)));
 
-/** The terrain picked in the drop down (the first one, Grassland, to begin with) */
+/** The terrain picked in the drop down (the first one, Farmland, to begin with) */
 const selectedTerrain = () => TERRAINS[terrainSelect.value].terrain;
+
+/* ---------- Randomness choice ---------- */
+
+// The slider's steps, from the left. value is passed to the battle as its random scale.
+const RANDOMNESS = [
+  { label: "None", value: 0 },
+  { label: "Small", value: 0.05 },
+  { label: "Moderate", value: 0.1 },
+  { label: "Large", value: 0.2 },
+  { label: "Huge", value: 0.3 },
+];
+const SLIDER_THUMB = 16;     // px; the width the labels assume the slider's thumb has
+const LABEL_GAP = 8;         // px; least space between neighbouring labels
+
+const randomnessSlider = byId("randomness");
+const randomnessLabels = byId("randomLabels");
+Object.assign(randomnessSlider, { min: 0, max: RANDOMNESS.length - 1, step: 1 });
+
+RANDOMNESS.forEach(({ label }, i) => {
+  const name = document.createElement("span");
+  name.textContent = label;
+  // Under the position the thumb takes at this step
+  name.style.left = `calc(${SLIDER_THUMB / 2}px + (100% - ${SLIDER_THUMB}px) * ${i / (RANDOMNESS.length - 1)})`;
+  randomnessLabels.append(name);
+});
+
+/** The middle labels are left out when the slider is too narrow for all of them side by side */
+function layoutRandomnessLabels() {
+  const names = [...randomnessLabels.children];
+  const spacing = (randomnessSlider.clientWidth - SLIDER_THUMB) / (RANDOMNESS.length - 1);
+  const crowded = Math.max(...names.map((name) => name.offsetWidth)) + LABEL_GAP > spacing;
+  names.forEach((name, i) => { name.style.visibility = crowded && i > 0 && i < names.length - 1 ? "hidden" : ""; });
+}
+
+/** The chosen label is also the slider's tooltip and its spoken value, since it may not be displayed */
+function showRandomness() {
+  const { label } = RANDOMNESS[Number(randomnessSlider.value)];
+  randomnessSlider.title = label;
+  randomnessSlider.setAttribute("aria-valuetext", label);
+}
+
+/** The random scale picked on the slider (0 for none) */
+const selectedRandomness = () => RANDOMNESS[Number(randomnessSlider.value)].value;
+
+randomnessSlider.addEventListener("input", showRandomness);
+window.addEventListener("resize", layoutRandomnessLabels);
+window.addEventListener("load", layoutRandomnessLabels);   // label widths depend on the loaded font
+showRandomness();
+layoutRandomnessLabels();
 
 form.addEventListener("input", () => { updateTotals(); warning.hidden = true; });
 

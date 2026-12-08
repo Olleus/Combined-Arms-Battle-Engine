@@ -177,7 +177,8 @@ function gifTimeline(battle) {
         frame: frames[k],
         previous: frames[k - 1],
         elapsed: time,
-        finalText: time === ROUND_MS && k === frames.length - 1 ? battle.winner() : "",
+        // As on the canvas, the result is on every picture of the last round, from the moment it starts
+        finalText: k === frames.length - 1 ? battle.winner() : "",
         delay: step,
       });
     }
@@ -201,7 +202,7 @@ async function exportGif() {
     offscreen.height = HEIGHT;
     const gifContext = offscreen.getContext("2d", { willReadFrequently: true });
     const encoder = new GifEncoder(gifWidth, HEIGHT,
-      [BACKGROUND, "#000000", "#1f2d1f", ...ARMY_COLORS, ...BOX_COLORS]);
+      [backgroundFor(battle.frames[0].terrain), "#000000", "#1f2d1f", ...ARMY_COLORS, ...BOX_COLORS]);
     const timeline = gifTimeline(battle);
     let done = 0;
 
