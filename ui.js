@@ -164,6 +164,7 @@ function reset() {
   pauseButton.disabled = true;
   warning.hidden = true;
   setLocked(false);
+  updateSummary();   // the tab may have changed during the battle
   draw();
 }
 

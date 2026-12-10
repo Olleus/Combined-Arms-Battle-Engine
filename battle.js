@@ -135,6 +135,13 @@ class UnitBonus {
   }
 }
 
+class ArmyBonus{
+  constructor(phasesBonus = null, defBonus = 0) {
+    this.phasesBonus = phasesBonus ?? new PhaseArray(...new Array(Object.keys(Phases).length).fill(0));
+    this.defBonus = defBonus;
+  }
+}
+
 
 /**
  * Terrain changes a battle's constants. Options: phaseDurations (a PhaseArray of extra rounds per phase),
@@ -156,10 +163,11 @@ class Terrain {
 /** Collection of units, with methods for handling their collective behaviour in battle */
 class Army {
   /** unitBonuses is a Map from UnitFactory to UnitBonus, or null for no bonuses */
-  constructor(name, unitBonuses, ...unitFactories) {
+  constructor(name, unitBonuses, armyBonus, ...unitFactories) {
     // Constant attributes
     this.name = name;
     this.unitBonuses = unitBonuses ?? new Map();
+    this.armyBonus = armyBonus ?? new ArmyBonus();
     this.makeAllUnits(unitFactories); // this.allUnits
 
     this.randomScale = 0; // Set by Battle()
@@ -173,6 +181,14 @@ class Army {
       }
       return factory.create();
     });
+  }
+
+  get phasesBonus() {
+    return this.armyBonus.phasesBonus;
+  }
+
+  get defBonus() {
+    return this.armyBonus.defBonus;
   }
 
   /** Average over all units */
@@ -210,7 +226,7 @@ class Army {
     ordered.forEach((unit, index) => {
       defense += unit.effectiveDefense() * unitContributionWeight(index, frontage);
     });
-    return defense;
+    return defense * (1 + this.defBonus);
   }
 
   /** Goes over all active units, sorting first by effective offense and then by engagement*/
@@ -224,7 +240,7 @@ class Army {
     ordered.forEach((unit, index) => {
       offense += unit.effectiveOffense(phase) * unitContributionWeight(index, frontage);
     });
-    return offense * this.rollRandom();
+    return offense * (1 + this.phasesBonus.get(phase)) * this.rollRandom();
   }
 
   distributeDamage(phase, damage) {

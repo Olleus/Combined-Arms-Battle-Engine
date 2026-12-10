@@ -34,7 +34,7 @@ let pointer = null;     // last pointer position over the canvas
 const HEIGHT = 560;
 const BACKGROUND = "#d5edc4";       // used if a terrain has no background of its own
 
-/** The battlefield colour for a terrain, found from its name in TERRAINS (see index.html) */
+/** The battlefield colour for a terrain, found from its name in TERRAINS (see data.js) */
 const TERRAIN_BACKGROUNDS = new Map(Object.values(TERRAINS).map(({ terrain, background }) => [terrain.name, background]));
 const backgroundFor = (terrainName) => TERRAIN_BACKGROUNDS.get(terrainName) ?? BACKGROUND;
 const BOX_ASPECT = 1.5;             // box width / height

@@ -1,7 +1,7 @@
 "use strict";
 /*
  * Army setup: the unit tables and tabs, reading and checking unit counts, and creating the armies.
- * Needs battle.js, and UNIT_TYPES, UNIT_BONUSES and TERRAINS as defined in index.html, to be loaded first.
+ * Needs battle.js, and UNIT_TYPES, UNIT_BONUSES, ARMY_BONUSES and TERRAINS as defined in data.js, to be loaded first.
  */
 
 
@@ -9,9 +9,13 @@
 
 const ARMY_NAMES = ["Blue Army", "Red Army"];
 const MAX_UNITS = 60;
+const MAX_PER_CELL = 100;    // the most that can be entered in one count box
 const ICON_DIR = "icons/";   // folder next to index.html with one PNG per label (HA.png, LC.png, ...)
 const iconFile = (label) => `${ICON_DIR}${label}.png`;
 const ICON_HEIGHT = 24;      // icons are 48x32, shown smaller in the table rows
+// Heading tooltips shared by the unit tables and the summary table
+const DEFENSE_TOOLTIP = "Ability to resist damage";
+const OFFENSE_TOOLTIP = "Ability to inflict damage";
 
 
 /* ---------- Page elements ---------- */
@@ -53,20 +57,69 @@ const HIDDEN_PHASES = { Medieval: [Phases.BOMBARDMENT] };
 
 let activeTab = 0;
 
+// The armies as set up on the active tab, rebuilt on every change until a battle starts
+let blueArmy = null;
+let redArmy = null;
+let setupBattle = null;   // between those two, on the chosen terrain, without randomness
+
 /** Each tab has its own unit counts */
 const countId = (tab, army, type) => `count-${tab}-${army}-${type}`;
 const countInput = (tab, army, type) => byId(countId(tab, army, type));
 
 /**
  * Two check boxes per unit type and army. Ticking one gives that unit type the matching UNIT_BONUSES entry,
- * ticking both gives UNIT_BONUSES.bonus15. The headings assume bonus5 is +5% and bonus10 is +10%.
+ * ticking both gives UNIT_BONUSES.both. The tooltips assume each bonus is +10%.
  */
 const BOOSTS = [
-  { heading: "+5%", bonus: "bonus5" },
-  { heading: "+10%", bonus: "bonus10" },
+  { heading: "+Offense", bonus: "offense" },
+  { heading: "+Defense", bonus: "defense" },
 ];
 const boostId = (tab, army, type, level) => `boost-${tab}-${army}-${type}-${level}`;
 const boostInput = (tab, army, type, level) => byId(boostId(tab, army, type, level));
+
+/** Each tab also has its own General per army: a drop down of the ARMY_BONUSES entries */
+const generalId = (tab, army) => `general-${tab}-${army}`;
+
+/** The ArmyBonus picked for one army on one tab (the first entry, None, to begin with) */
+const selectedGeneral = (armyIndex, tab = activeTab) =>
+  ARMY_BONUSES[byId(generalId(tab, armyIndex)).value].armyBonus;
+
+/**
+ * Fills a drop down from [value, name, description] entries, as a customizable select (styled in index.html):
+ * "name: description" in the open list, only the name when closed. Browsers without support ignore the button
+ * and show "name: description" in both.
+ */
+function fillNamedSelect(select, entries) {
+  select.classList.add("named");
+  const button = Object.assign(document.createElement("button"), { type: "button" });
+  button.append(document.createElement("selectedcontent"));
+  select.append(button);
+  entries.forEach(([value, name, descript]) => {
+    const detail = Object.assign(document.createElement("span"), { textContent: `: ${descript}`, className: "descript" });
+    // One wrapper, as the option would otherwise put a gap between the name and the colon
+    const label = document.createElement("span");
+    label.append(name, detail);
+    const option = new Option("", value);
+    option.replaceChildren(label);   // complete before it is added, so the closed box copies all of it
+    select.append(option);
+  });
+}
+
+/** Keeps a count box blank or a whole number from 0 to MAX_PER_CELL */
+function sanitize(input) {
+  // Stops anything but digits being typed, pasted or dropped in (a number box would allow e, +, - and .)
+  input.addEventListener("beforeinput", (event) => {
+    const added = event.data ?? event.dataTransfer?.getData("text");
+    if (added && /\D/.test(added)) event.preventDefault();
+  });
+  // Runs before the form's own input listener, so the totals only see the cleaned value
+  input.addEventListener("input", () => {
+    if (input.validity.badInput) { input.value = ""; return; }
+    if (input.value === "") return;
+    const clean = String(Math.min(MAX_PER_CELL, Math.max(0, Math.trunc(Number(input.value)))));
+    if (input.value !== clean) input.value = clean;
+  });
+}
 
 /** A heading written sideways, reading from the bottom up, for the narrow boost columns */
 function sidewaysHeading(row, content, className) {
@@ -108,12 +161,12 @@ function buildTable({ title, eras }, tabIndex) {
   headingCell(top, "Defense", { rows: 2 });
   headingCell(top, "Offense", { columns: phases.length });
 
-  blueBoosts.forEach((cell, i) => { cell.title = `${BOOSTS[i].heading} Offense and Defense to this unit type for Blue`; });
-  redBoosts.forEach((cell, i) => { cell.title = `${BOOSTS[i].heading} Offense and Defense to this unit type for Red`; });
+  blueBoosts.forEach((cell, i) => { cell.title = `+8% ${BOOSTS[i].heading.slice(1)} for this unit for Blue`; });
+  redBoosts.forEach((cell, i) => { cell.title = `+8% ${BOOSTS[i].heading.slice(1)} for this unit for Red`; });
   top.cells[3].title = "# of units for Blue";
   top.cells[4].title = "# of units for Red";
-  top.cells[7].title = "Ability to resist damage";
-  top.cells[8].title = "Ability to inflict damage";
+  top.cells[7].title = DEFENSE_TOOLTIP;
+  top.cells[8].title = OFFENSE_TOOLTIP;
 
   const second = head.insertRow();
   phases.forEach((phase) =>
@@ -152,7 +205,8 @@ function buildTable({ title, eras }, tabIndex) {
     };
     const addCount = (armyIndex) => {
       const input = document.createElement("input");
-      Object.assign(input, { type: "number", min: "0", step: "1", inputMode: "numeric" });
+      Object.assign(input, { type: "number", min: "0", max: String(MAX_PER_CELL), step: "1", inputMode: "numeric" });
+      sanitize(input);
       input.id = countId(tabIndex, armyIndex, typeIndex);
       input.setAttribute("aria-label", `${ARMY_NAMES[armyIndex]}: number of ${factory.name} (${title} tab)`);
       addCell(row, input);
@@ -166,14 +220,34 @@ function buildTable({ title, eras }, tabIndex) {
       .forEach((value) => addCell(row, String(value)));
   });
 
-  const foot = table.createTFoot().insertRow();
+  const tfoot = table.createTFoot();
+  const foot = tfoot.insertRow();
   headingCell(foot, `Total (1 to ${MAX_UNITS})`, { columns: 2 });
   headingCell(foot, "", { columns: BOOSTS.length }); // under the first boost columns
   ARMY_NAMES.forEach((_, armyIndex) => {
     headingCell(foot, "0").id = `total-${tabIndex}-${armyIndex}`;
   });
   headingCell(foot, "", { columns: BOOSTS.length }); // under the second boost columns
-  headingCell(foot, "~30 Units per Army Recommended", { columns: 1 + phases.length });
+  headingCell(foot, "~20-40 Units per Army Recommended", { columns: 1 + phases.length });
+
+  // Header cells, for the same grey background as the totals row
+  const general = tfoot.insertRow();
+  headingCell(general, "General", { columns: 2 });
+  headingCell(general, "", { columns: BOOSTS.length });
+  ARMY_NAMES.forEach((armyName, armyIndex) => {
+    const select = document.createElement("select");
+    select.id = generalId(tabIndex, armyIndex);
+    select.setAttribute("aria-label", `${armyName}: general (${title} tab)`);
+    fillNamedSelect(select, ARMY_BONUSES.map(({ name, descript }, i) => [i, name, descript]));
+    // Narrow, so the long descriptions do not widen the army columns
+    Object.assign(select.style, { width: "8em", font: "inherit", fontWeight: "normal", padding: "4px" });
+    const showChoice = () => { select.title = select.selectedOptions[0].text; };
+    select.addEventListener("input", showChoice);
+    showChoice();
+    headingCell(general, select);
+  });
+  headingCell(general, "", { columns: BOOSTS.length });
+  headingCell(general, "", { columns: 1 + phases.length });
   return table;
 }
 
@@ -186,6 +260,7 @@ function selectTab(index) {
     byId(`panel-${i}`).hidden = !selected;
   });
   warning.hidden = true;
+  updateSummary();
 }
 
 TABS.forEach((tab, tabIndex) => {
@@ -213,8 +288,6 @@ byId("tabList").addEventListener("keydown", (event) => {
   byId(`tab-${activeTab}`).focus();
 });
 
-selectTab(0);
-
 /** Reads one army's counts from one tab. Blank means 0, as do units that tab does not list. */
 function readCounts(armyIndex, tab = activeTab) {
   let valid = true;
@@ -232,12 +305,12 @@ function readCounts(armyIndex, tab = activeTab) {
 
 /**
  * The bonus for each unit type of one army on one tab: the UNIT_BONUSES entry for one ticked box,
- * UNIT_BONUSES.bonus15 for both, or null for none
+ * UNIT_BONUSES.both for both, or null for none
  */
 function readBoosts(armyIndex, tab = activeTab) {
   return UNIT_TYPES.map((_, typeIndex) => {
     const ticked = BOOSTS.map((_, level) => Boolean(boostInput(tab, armyIndex, typeIndex, level)?.checked));
-    if (ticked.every(Boolean)) return UNIT_BONUSES.bonus15;
+    if (ticked.every(Boolean)) return UNIT_BONUSES.both;
     const level = ticked.indexOf(true);
     return level < 0 ? null : UNIT_BONUSES[BOOSTS[level].bonus];
   });
@@ -268,21 +341,59 @@ function createArmies() {
   warning.hidden = problems.length === 0;
   if (problems.length) return null;
 
-  return entries.map(({ counts }, i) => {
-    // Unit types with a ticked box get the matching bonus
-    const boosts = readBoosts(i);
-    const unitBonuses = new Map(
-      UNIT_TYPES.flatMap((type, t) => (boosts[t] ? [[type.factory, boosts[t]]] : [])));
-    return new Army(ARMY_NAMES[i], unitBonuses,
-      ...UNIT_TYPES.flatMap((type, t) => Array(counts[t]).fill(type.factory)));
+  // New objects, so the damage done in a battle does not reach blueArmy and redArmy
+  return entries.map(({ counts }, i) => buildArmy(i, counts));
+}
+
+/** One army from the active tab's unit counts and ticked boxes. It may be empty. */
+function buildArmy(armyIndex, counts = readCounts(armyIndex).counts) {
+  // Unit types with a ticked box get the matching bonus
+  const boosts = readBoosts(armyIndex);
+  const unitBonuses = new Map(
+    UNIT_TYPES.flatMap((type, t) => (boosts[t] ? [[type.factory, boosts[t]]] : [])));
+  return new Army(ARMY_NAMES[armyIndex], unitBonuses, selectedGeneral(armyIndex),
+    ...UNIT_TYPES.flatMap((type, t) => Array(counts[t]).fill(type.factory)));
+}
+
+/* ---------- Summary table ---------- */
+
+const summaryHeadings = byId("summary").tHead.rows[0].cells;
+summaryHeadings[1].title = DEFENSE_TOOLTIP;
+summaryHeadings[2].title = OFFENSE_TOOLTIP;
+// The summary table is only shown when the address ends in ?showall
+byId("summaryWrap").hidden = !new URLSearchParams(location.search).has("showall");
+
+/**
+ * Recreates blueArmy, redArmy and setupBattle, and shows the armies' values with the terrain's frontage.
+ * Does nothing during a battle (while Start battle is disabled), so the table stays as it was at the start.
+ */
+function updateSummary() {
+  if (byId("start").disabled) return;
+  [blueArmy, redArmy] = [buildArmy(0), buildArmy(1)];
+  setupBattle = new Battle(selectedTerrain(), blueArmy, redArmy, 0);   // no randomness, so the table holds steady
+
+  // The phases left out of the active tab's table are left out here too
+  const phases = Object.values(Phases).filter((phase) => !HIDDEN_PHASES[TABS[activeTab].title]?.includes(phase));
+  const rows = [blueArmy, redArmy].map((army, i) => {
+    const row = document.createElement("tr");
+    addCell(row, army.name).className = i ? "red" : "blue";
+    addCell(row, String(Math.round(army.defense(setupBattle.defenseFrontage))));
+    // Each number has its own fixed-width box (styled in index.html), with arrows between them
+    addCell(row, "").append(...phases.flatMap((phase, p) => {
+      const value = document.createElement("span");
+      value.textContent = Math.round(army.offenseAtPhase(phase, setupBattle.offenseFrontage));
+      return p ? [" \u2192 ", value] : [value];
+    }));
+    return row;
   });
+  byId("summary").tBodies[0].replaceChildren(...rows);
 }
 
 /* ---------- Terrain choice ---------- */
 
 const terrainSelect = byId("terrain");
-Object.entries(TERRAINS).forEach(([key, { terrain, descript }]) =>
-  terrainSelect.append(new Option(`${terrain.name}: ${descript}`, key)));
+fillNamedSelect(terrainSelect,
+  Object.entries(TERRAINS).map(([key, { terrain, descript }]) => [key, terrain.name, descript]));
 
 /** The terrain picked in the drop down (the first one, Farmland, to begin with) */
 const selectedTerrain = () => TERRAINS[terrainSelect.value].terrain;
@@ -336,6 +447,7 @@ window.addEventListener("load", layoutRandomnessLabels);   // label widths depen
 showRandomness();
 layoutRandomnessLabels();
 
-form.addEventListener("input", () => { updateTotals(); warning.hidden = true; });
+form.addEventListener("input", () => { updateTotals(); updateSummary(); warning.hidden = true; });
 
+selectTab(0);   // also fills the summary table
 updateTotals();
