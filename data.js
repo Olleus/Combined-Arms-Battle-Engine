@@ -8,6 +8,26 @@ if (typeof require !== "undefined") Object.assign(globalThis, require("./battle.
 // RI = Ranged Inf, HI = Pike Inf, SI = Shock Infantry
 
 const UNIT_TYPES = [
+  // Ancient
+  { era: "Ancient", label: "LI", factory: new UnitFactory("Velites",          45, new PhaseArray(0,  30,  20,  20,  30)),
+    descript: ""},
+  { era: "Ancient", label: "RI", factory: new UnitFactory("Archer",           35, new PhaseArray(0,  35,   5,  10,  30)),
+    descript: ""},
+  { era: "Ancient", label: "RC", factory: new UnitFactory("Parthian",         55, new PhaseArray(0,  25,  30,  10,  50)),
+    descript: ""},
+  { era: "Ancient", label: "LC", factory: new UnitFactory("Tarrentine",       62, new PhaseArray(0,  18,  48,  20,  80)),
+    descript: ""},
+  { era: "Ancient", label: "HC", factory: new UnitFactory("Cataphract",       70, new PhaseArray(0,  10,  62,  25,  60)),
+    descript: ""},
+  { era: "Ancient", label: "HI", factory: new UnitFactory("Hoplite",          80, new PhaseArray(0,   0,  50,  50,  30)),
+    descript: ""},
+  { era: "Ancient", label: "HDI", factory: new UnitFactory("Sarissaphoroi",   82, new PhaseArray(0,   0,  55,  40,  20)),
+    descript: ""},
+  { era: "Ancient", label: "SI", factory: new UnitFactory("Legionary",        75, new PhaseArray(0,   6,  50,  60,  40)),
+    descript: ""},
+  { era: "Ancient", label: "LSI", factory: new UnitFactory("Gaesatae",        55, new PhaseArray(0,  10,  55,  55,  50)),
+    descript: ""},
+
   // Medieval
   // { era: "Medieval", label: "BO", factory: new UnitFactory("Bombard",           55, new PhaseArray( 10,   2,   0,   0,   0)) },
   { era: "Medieval", label: "RI", factory: new UnitFactory("Crossbowman",     75, new PhaseArray(  0,  62,   5,  15,  40)),
@@ -51,7 +71,7 @@ const UNIT_TYPES = [
     descript: "All-round light cavalry that excels in pursuit"},
   { era: "Napoleonic", label: "HI", factory: new UnitFactory("Fusilier",      200, new PhaseArray(  0, 110, 130,  90,  95)),
     descript: "General line infantry without major weaknesses"},
-  { era: "Napoleonic", label: "SI", factory: new UnitFactory("Grenadier",     215, new PhaseArray(  0,  50, 135, 145, 100)),
+  { era: "Napoleonic", label: "SI", factory: new UnitFactory("Grenadier",     210, new PhaseArray(  0,  50, 135, 145, 100)),
     descript: "Line infantry specialised in defense and melee combat"},
   { era: "Napoleonic", label: "HC", factory: new UnitFactory("Cuirassier",    205, new PhaseArray(  0,   0, 120, 180, 180)),
     descript: "Heavy cavalry highly specialised for hand-to-hand combat"}

@@ -53,7 +53,7 @@ const ERAS = [...new Set(UNIT_TYPES.map((type) => type.era))];
 // One tab for each era, then one with every unit
 const TABS = [...ERAS.map((era) => ({ title: era, eras: [era] })), { title: "All", eras: ERAS }];
 // Attack columns left out of a tab's table (the units still use these values in battle)
-const HIDDEN_PHASES = { Medieval: [Phases.BOMBARDMENT] };
+const HIDDEN_PHASES = { Ancient: [Phases.BOMBARDMENT], Medieval: [Phases.BOMBARDMENT] };
 
 let activeTab = 0;
 
@@ -449,5 +449,5 @@ layoutRandomnessLabels();
 
 form.addEventListener("input", () => { updateTotals(); updateSummary(); warning.hidden = true; });
 
-selectTab(0);   // also fills the summary table
+selectTab(TABS.findIndex((tab) => tab.title === "Medieval"));   // the default tab; also fills the summary table
 updateTotals();
